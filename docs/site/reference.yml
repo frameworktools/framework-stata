@@ -339,6 +339,7 @@ entries:
       - `r(sha256)`: first file's SHA-256 checksum
       - `r(format)`: exported formats
       - `r(public)`: `1` when `public` was specified
+      - `r(transparent)`: `1` when `transparent` was specified
       - `r(N)`, `r(k)`: exported row and column counts
     examples:
       - code: |
@@ -362,7 +363,7 @@ entries:
     kind: command
     category: outputs
     summary: Export a graph to the figures folder and record its checksum
-    usage: fw_graph name [, name(graphname) format(types) public dpi(#) width(#) height(#) options(string) noreplace]
+    usage: fw_graph name [, name(graphname) format(types) public transparent dpi(#) width(#) height(#) options(string) noreplace]
     description: |
       `fw_graph` exports a Stata graph to the project's figures directory via `graph export` and records each file's SHA-256 checksum, matching `save_figure()` in R and Python.
 
@@ -384,6 +385,8 @@ entries:
         description: One or more output extensions, such as `format(png pdf)`.
       - name: public
         description: Writes to the public figures directory in projects with private/public output separation.
+      - name: transparent
+        description: Exports with no background, so a published SVG takes the color of the page that shows it, light or dark. The graph region loses its fill and outline and the plot region its fill. The plot region's outline goes only when it matches that fill, as in `s2color`; a frame such as `s1mono`'s stays. The graph in memory and the scheme are unchanged. Panels of `graph combine` keep their own backgrounds. Stata 14 or later.
       - name: dpi(#)
         default: "300"
         description: Raster resolution in pixels per inch (multiplied by the graph's width in inches).
@@ -406,6 +409,12 @@ entries:
         runnable: false
       - title: Export PNG and PDF to a public subdirectory
         code: fw_graph "meeting/figure-1", format(png pdf) public
+        runnable: false
+      - title: Export a transparent SVG and publish it
+        code: |
+          scatter mpg price
+          fw_graph price-mpg.svg, transparent
+          fw_publish "`r(path)'", title("Price and mileage")
         runnable: false
     see_also: [fw_table, fw_publish]
 
