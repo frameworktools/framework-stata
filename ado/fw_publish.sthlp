@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.3.5  18nov2026}{...}
+{* *! version 0.3.16  29nov2026}{...}
 {title:Title}
 
 {phang}
@@ -213,6 +213,8 @@ intervals.
 
 {phang2}{cmd:. graph export "$fw_outputs_figures/price.png", replace}{p_end}
 {phang2}{cmd:. fw_publish "$fw_outputs_figures/price.png", title("Price and mileage")}{p_end}
+{phang2}{cmd:. fw_graph price.svg, transparent}{p_end}
+{phang2}{cmd:. fw_publish "`r(path)'", title("Price and mileage")}{p_end}
 {phang2}{cmd:. fw_publish "$fw_outputs_figures/meeting", title("Meeting figures")}{p_end}
 {phang2}{cmd:. fw_publish "$fw_outputs_figures/*.png", slug(all-figures)}{p_end}
 {phang2}{cmd:. regress price mpg weight}{p_end}

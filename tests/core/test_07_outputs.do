@@ -214,4 +214,30 @@ capture noisily {
 t_end `=_rc'
 }
 
+
+t_begin outputs: fw_graph, transparent drops the canvas and keeps the graph
+capture noisily {
+    sysuse auto, clear
+    local dir `"`root'/outputs/figures"'
+    scatter mpg price, scheme(s2color) name(canvas, replace)
+    fw_graph "canvas-clear.svg", transparent
+    assert r(transparent) == 1
+    mata: b = fw_readfile(st_local("dir") + "/canvas-clear.svg")
+    mata: assert(!strpos(b, "fill:#EAF2F3") & !strpos(b, "fill:#FFFFFF") & !strpos(b, "stroke:#FFFFFF"))
+    * The graph in memory keeps its name and its background
+    quietly graph describe
+    t_eq `"`r(fn)'"' "canvas"
+    fw_graph "canvas-kept.svg"
+    assert r(transparent) == 0
+    mata: b = fw_readfile(st_local("dir") + "/canvas-kept.svg")
+    mata: assert(strpos(b, "fill:#EAF2F3") & strpos(b, "fill:#FFFFFF"))
+    * A plot region frame that differs from its fill, as in s1mono, stays
+    scatter mpg price, scheme(s1mono)
+    fw_graph "frame.svg", transparent
+    mata: b = fw_readfile(st_local("dir") + "/frame.svg")
+    mata: assert(!strpos(b, "fill:#FFFFFF") & strpos(b, "fill:none;stroke:#000000"))
+    graph drop canvas
+}
+t_end `=_rc'
+
 quietly cd `"$FW_TEST_REPO"'

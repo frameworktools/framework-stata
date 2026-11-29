@@ -3,7 +3,8 @@
 program define fw_graph, rclass
     version 14
     syntax anything(name=fname id="figure name") [, NAME(string) FORmat(string) PUBlic ///
-        NOREPlace REPLace WIDth(integer 0) HEIght(integer 0) DPI(integer 300) OPTions(string asis)]
+        NOREPlace REPLace WIDth(integer 0) HEIght(integer 0) DPI(integer 300) OPTions(string asis) ///
+        TRANSparent]
     _fw_need_project
     gettoken fname rest : fname
     if `"`rest'"' != "" {
@@ -65,6 +66,27 @@ program define fw_graph, rclass
         }
     }
 
+    * transparent: clear the canvas for the export, then put the graph back.
+    * The graph region loses its fill and outline and the plot region its fill.
+    * The plot region's outline goes only when it matches that fill, as in
+    * s2color; a frame such as s1mono's stays. The scheme is unchanged.
+    if "`transparent'" != "" {
+        quietly graph describe `name'
+        local gname `"`r(fn)'"'
+        tempfile saved
+        local saved `"`saved'.gph"'
+        quietly graph save `"`saved'"', replace
+        local pfill `"`.Graph.plotregion1.style.boxstyle.shadestyle.color.setting'"'
+        local pline `"`.Graph.plotregion1.style.boxstyle.linestyle.color.setting'"'
+        local pnone `"`.Graph.plotregion1.style.boxstyle.shadestyle.color.snm'"'
+        capture quietly gr_edit style.editstyle boxstyle(shadestyle(color(none))) editcopy
+        capture quietly gr_edit style.editstyle boxstyle(linestyle(color(none))) editcopy
+        capture quietly gr_edit plotregion1.style.editstyle boxstyle(shadestyle(color(none))) editcopy
+        if `"`pfill'"' != "" & `"`pfill'"' == `"`pline'"' & `"`pnone'"' != "none" {
+            capture quietly gr_edit plotregion1.style.editstyle boxstyle(linestyle(color(none))) editcopy
+        }
+    }
+
     local paths
     foreach f of local format {
         local path `"`fw_stem'.`f'"'
@@ -78,7 +100,8 @@ program define fw_graph, rclass
                 display as error "This Stata `c(stata_version)' session cannot write .`f' files. Stata 14 in batch mode has no raster export."
                 display as error "Use format(eps), or run the do-file from the Stata window."
             }
-            else quietly graph export `"`path'"', replace `opts'
+            else capture noisily graph export `"`path'"', replace `opts'
+            if "`transparent'" != "" quietly graph use `"`saved'"', name(`gname', replace)
             exit `rc'
         }
         mata: fw_result_record(st_local("path"), "figure", "`public'" != "")
@@ -87,10 +110,12 @@ program define fw_graph, rclass
         mata: st_local("rel", fw_relpath(st_local("path"), st_global("fw_root")))
         display as text `"Saved figure to {res}`rel'"'
     }
+    if "`transparent'" != "" quietly graph use `"`saved'"', name(`gname', replace)
     local first : word 1 of `paths'
     return local path `"`first'"'
     return local paths `"`paths'"'
     return local sha256 `"`first_sha'"'
     return local format `"`format'"'
     return scalar public = ("`public'" != "")
+    return scalar transparent = ("`transparent'" != "")
 end

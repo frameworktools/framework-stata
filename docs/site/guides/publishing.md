@@ -15,6 +15,14 @@ graph export "$fw_outputs_figures/price.png", replace
 fw_publish "$fw_outputs_figures/price.png", title("Price and mileage")
 ```
 
+For figures, export an SVG with [fw_graph](ref:fw_graph) and `transparent`. The SVG has no background, so Framework Cloud shows it on the page's color in light and dark mode. The scheme and the graph in memory are unchanged.
+
+```stata
+scatter mpg price
+fw_graph price-mpg.svg, transparent
+fw_publish "`r(path)'", title("Price and mileage")
+```
+
 Artifact kind is inferred from the file extension: `.png`, `.jpg`, `.svg`, `.gif`, and `.webp` map to `image`; `.html` maps to `html` and bundles any companion `<name>_files` directory; other extensions map to `file`. Override detection with `kind()`.
 
 | Option | Effect |

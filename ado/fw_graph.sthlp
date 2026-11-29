@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.3.2  16nov2026}{...}
+{* *! version 0.3.16  29nov2026}{...}
 {title:Title}
 
 {phang}
@@ -17,6 +17,7 @@
 {synopt:{opt name(graphname)}}the graph to export; the default is the current graph{p_end}
 {synopt:{opt for:mat(types)}}one or more file types; the default is {cmd:png}{p_end}
 {synopt:{opt pub:lic}}save to the public figures folder of a sensitive project{p_end}
+{synopt:{opt trans:parent}}export with no background{p_end}
 {synopt:{opt dpi(#)}}pixels per inch for PNG, TIFF, JPEG, and GIF; the default is 300{p_end}
 {synopt:{opt wid:th(#)}}the width in pixels, in place of {opt dpi()}{p_end}
 {synopt:{opt hei:ght(#)}}the height in pixels, in place of {opt dpi()}{p_end}
@@ -71,6 +72,16 @@ window, which batch mode lacks.
 private and public outputs.
 
 {phang}
+{opt transparent} exports the graph with no background, so a published SVG
+takes the color of the page that shows it, light or dark. The graph region
+loses its fill and outline and the plot region its fill. The plot region's
+outline goes only when it matches that fill, as in {bf:s2color}; a frame such
+as {bf:s1mono}'s stays. The scheme and the graph in memory are unchanged. In a
+{cmd:graph combine}, each panel keeps its own background. Draw the graph with
+{cmd:graphregion(fcolor(none) lcolor(none)) plotregion(fcolor(none))} for the
+same result by hand.
+
+{phang}
 {opt dpi(#)} sets the size of raster files: the graph's width in inches times
 {it:#} pixels. The default, 300, matches {bf:save_figure()}. A graph 5.5 inches
 wide gives a PNG 1,650 pixels wide. Set the graph's size in inches with
@@ -94,6 +105,8 @@ wide gives a PNG 1,650 pixels wide. Set the graph's size in inches with
 {phang2}{cmd:. fw_graph price-mpg}{p_end}
 {phang2}{cmd:. fw_graph "meeting/figure-1", format(png pdf) public}{p_end}
 {phang2}{cmd:. fw_graph weight.svg, name(byweight)}{p_end}
+{phang2}{cmd:. fw_graph price-mpg.svg, transparent}{p_end}
+{phang2}{cmd:. fw_publish "`r(path)'", title("Price and mileage")}{p_end}
 
 
 {title:Stored results}
@@ -104,6 +117,7 @@ wide gives a PNG 1,650 pixels wide. Set the graph's size in inches with
 {p2col:{cmd:r(sha256)}}the first file's checksum{p_end}
 {p2col:{cmd:r(format)}}the formats written{p_end}
 {p2col:{cmd:r(public)}}1 with {opt public}{p_end}
+{p2col:{cmd:r(transparent)}}1 with {opt transparent}{p_end}
 {p2colreset}{...}
 
 
