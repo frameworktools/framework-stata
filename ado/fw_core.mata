@@ -10,7 +10,7 @@ version 14
 mata:
 mata set matastrict off
 
-string scalar fw_version() return("0.3.16")
+string scalar fw_version() return("0.3.17")
 
 // ---------------------------------------------------------------------------
 // Small helpers
