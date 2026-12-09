@@ -650,21 +650,34 @@ void fw__mixed(real rowvector b, string matrix cs, string rowvector M, string ro
     rs = fw_es("rstructure")
     if (rs != "" & strlower(rs) != "independent") ok = 0
     offset = 0
+    // e(ivars) has one entry per random-effects equation, and a level with
+    // several equations (|| school: x, nocons || school: z, nocons) repeats
+    // its name. Stata numbers parameters by level and equation within the
+    // level (lns<level>_<equation>_<component>), and e(N_g) has one entry
+    // per level.
+    lev = 0
+    eq = 0
     for (l = 1; l <= L; l++) {
         dim = (cols(redim) >= l ? redim[l] : 1)
         vt = strlower(cols(vartypes) >= l ? vartypes[l] : "independent")
         comps = (offset + dim <= cols(revars) ? revars[|offset + 1 \ offset + dim|] : J(1, dim, "_cons"))
         offset = offset + dim
         g = ivars[l]
-        if (cols(Ng) >= l) fw__addnum(M, "n_groups." + g, Ng[l])
+        if (l == 1 | g != ivars[max((l - 1, 1))]) {
+            lev++
+            eq = 1
+            if (cols(Ng) >= lev) fw__addnum(M, "n_groups." + g, Ng[lev])
+        }
+        else eq++
+        pre = strofreal(lev) + "_" + strofreal(eq) + "_"
         if (!anyof(("independent", "identity", "exchangeable", "unstructured"), vt)) {
             ok = 0
             continue
         }
         sds = J(1, dim, .)
         for (c = 1; c <= dim; c++) {
-            // Stata names these lns<level>_1_<component>.
-            name = "lns" + strofreal(l) + "_1_" + strofreal(vt == "identity" | vt == "exchangeable" ? 1 : c)
+            // Stata names these lns<level>_<equation>_<component>.
+            name = "lns" + pre + strofreal(vt == "identity" | vt == "exchangeable" ? 1 : c)
             x = fw__param(b, cs, name)
             sds[c] = exp(x)
             term = (comps[c] == "_cons" ? "(Intercept)" : comps[c])
@@ -674,9 +687,9 @@ void fw__mixed(real rowvector b, string matrix cs, string rowvector M, string ro
         if (vt == "exchangeable" | vt == "unstructured") {
             for (c = 1; c <= dim; c++) {
                 for (e = c + 1; e <= dim; e++) {
-                    // atr<level>_1_<c>_<d>; exchangeable has one shared parameter.
-                    if (vt == "exchangeable") x = fw__param_prefix(b, cs, "atr" + strofreal(l) + "_")
-                    else x = fw__param(b, cs, "atr" + strofreal(l) + "_1_" + strofreal(c) + "_" + strofreal(e))
+                    // atr<level>_<equation>_<c>_<d>; exchangeable has one shared parameter.
+                    if (vt == "exchangeable") x = fw__param_prefix(b, cs, "atr" + pre)
+                    else x = fw__param(b, cs, "atr" + pre + strofreal(c) + "_" + strofreal(e))
                     if (missing(x)) continue
                     t1 = (comps[c] == "_cons" ? "(Intercept)" : comps[c])
                     t2 = (comps[e] == "_cons" ? "(Intercept)" : comps[e])
@@ -1063,7 +1076,9 @@ string scalar fw__bayes_json(real scalar level_in)
     tables = J(1, 0, "")
     for (pass = 1; pass <= 2; pass++) {
         idx = (pass == 1 ? coefj : ancj)
-        if (pass == 2 & cols(idx) == 0) continue
+        // A model with only scalar parameters, such as bayesmh y = ({mu}),
+        // has no coefficients table.
+        if (cols(idx) == 0) continue
         rr = J(1, 0, "")
         for (i = 1; i <= cols(idx); i++) {
             j = idx[i]

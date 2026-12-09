@@ -238,12 +238,19 @@ string colvector fw_csv_column(real scalar j, real scalar r0, real scalar r1, re
     else if (regexm(fmt, "^%-?tc")) datefmt = "%tcCCYY-NN-DD!THH:MM:SS"
     else if (regexm(fmt, "^%-?tC")) datefmt = "%tCCCYY-NN-DD!THH:MM:SS"
     else if (regexm(fmt, "^%-?t")) datefmt = fmt
+    text = J(n, 1, 0)
     for (i = 1; i <= n; i++) {
         if (labs[i] != "") out[i] = labs[i]
         else if (datefmt != "" & !missing(x[i])) out[i] = strtrim(strofreal(x[i], datefmt))
         else out[i] = fw_csv_num(x[i], isfloat, na)
+        text[i] = (labs[i] != "" | (datefmt != "" & !missing(x[i])))
     }
-    if (vl != "" | datefmt != "") out = fw_csv_quote(out, delim)
+    // Quote labels and dates as text. Missing cells keep the bare NA marker,
+    // which readr reads as missing.
+    if (vl != "" | datefmt != "") {
+        idx = selectindex(text)
+        if (rows(idx)) out[idx] = fw_csv_quote(out[idx], delim)
+    }
     return(out)
 }
 

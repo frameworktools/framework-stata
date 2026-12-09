@@ -40,6 +40,18 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin data: fw_save and fw_use take one dataset
+capture noisily {
+    sysuse auto, clear
+    capture noisily fw_save inputs.final.one inputs.final.two
+    assert _rc == 198
+    capture confirm file `"`root'/inputs/final/one.dta"'
+    assert _rc
+    capture noisily fw_use inputs.final.analysis extra, clear
+    assert _rc == 198
+}
+t_end `=_rc'
+
 t_begin data: fw_save refuses to overwrite without replace
 capture noisily {
     capture fw_save inputs.final.analysis
@@ -502,6 +514,27 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin data: after NA, only plain decimal columns become numbers
+capture noisily {
+    t_write `"`rp'/inputs/raw/codes.csv"' ///
+        "zip,sci,miss,keep,ok,zero" ///
+        "02138,1d2,.a,5,1.5,0.25" ///
+        "NA,NA,NA,NA,NA,NA" ///
+        "10001,3,2,7,-2e3,.5"
+    fw_use "inputs/raw/codes.csv", clear options(stringcols(4) varnames(1))
+    confirm string variable zip sci miss keep
+    t_eq `"`=zip[1]'"' "02138"
+    t_eq `"`=sci[1]'"' "1d2"
+    t_eq `"`=keep[1]'"' "5"
+    t_eq `"`=keep[2]'"' ""
+    confirm double variable ok zero
+    assert ok[3] == -2000 & missing(ok[2])
+    assert zero[1] == 0.25 & zero[3] == 0.5
+    fw_use "inputs/raw/codes.csv", clear options(stringcols(_all) varnames(1))
+    confirm string variable ok zero
+}
+t_end `=_rc'
+
 t_begin data: catalog stata_names name the columns, and fw_save writes them back
 capture noisily {
     t_log_begin
@@ -537,6 +570,42 @@ capture noisily {
     fw_project, quietly
     capture fw_use inputs.raw.visits, clear
     assert _rc == 198
+}
+t_end `=_rc'
+
+t_begin data: commands follow cd into another project
+capture noisily {
+    t_tmpdir
+    local pa `"`r(dir)'"'
+    t_tmpdir
+    local pb `"`r(dir)'"'
+    t_tmpdir
+    local outside `"`r(dir)'"'
+    foreach p in a b {
+        t_write `"`p`p''/settings.yml"' "project_name: `p'" "directories:" "  inputs_raw: inputs/raw"
+    }
+    quietly cd `"`pa'"'
+    fw_project, quietly
+    sysuse auto, clear
+    fw_save inputs.raw.cars
+    confirm file `"`pa'/inputs/raw/cars.dta"'
+    quietly cd `"`pb'"'
+    fw_save inputs.raw.cars
+    confirm file `"`pb'/inputs/raw/cars.dta"'
+    t_eq `"$fw_root"' `"`pb'"'
+    fw_use inputs.raw.cars, clear
+    * Outside every project, the loaded project stays, including one pinned
+    * with root().
+    quietly cd `"`outside'"'
+    fw_project, root(`"`pa'"') quietly
+    fw_save inputs.raw.cars2
+    confirm file `"`pa'/inputs/raw/cars2.dta"'
+    * So does a root() pinned from inside another project, until the
+    * session moves.
+    quietly cd `"`pb'"'
+    fw_project, root(`"`pa'"') quietly
+    fw_save inputs.raw.cars3
+    confirm file `"`pa'/inputs/raw/cars3.dta"'
 }
 t_end `=_rc'
 quietly cd `"`root'"'

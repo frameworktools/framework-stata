@@ -142,6 +142,22 @@ real scalar fw_tree_match(string matrix R, string scalar path, real scalar isdir
     return(hit)
 }
 
+// The pattern that ignores a path, or 0. As in git, a path inside an
+// ignored folder is ignored too, so a folder-only rule such as data/raw/
+// covers data/raw/a.csv. The highest ignored folder decides.
+real scalar fw_tree_ignored(string matrix R, string scalar path, real scalar isdir)
+{
+    parts = tokens(path, "/")
+    parts = select(parts, parts :!= "/")
+    up = ""
+    for (k = 1; k < cols(parts); k++) {
+        up = (up == "" ? parts[k] : up + "/" + parts[k])
+        hit = fw_tree_match(R, up, 1)
+        if (hit) return(hit)
+    }
+    return(fw_tree_match(R, path, isdir))
+}
+
 // ---------------------------------------------------------------------------
 // Git
 // ---------------------------------------------------------------------------
@@ -250,6 +266,54 @@ real scalar fw__tr_git(string scalar treeroot, string rowvector specs, string sc
     return(1)
 }
 
+// Ask git which of the folders in dirs (relative to the project root) it
+// ignores. Fills the external fw__tr_ancign: folder -> (rule, source,
+// line). git check-ignore answers inside ignored folders too, where
+// ls-files cannot. Returns 0 when git cannot answer.
+real scalar fw__tr_git_dirs(string scalar proot, string colvector dirs, string scalar base)
+{
+    external transmorphic scalar fw__tr_ancign
+    fw__tr_ancign = asarray_create()
+    d = fw_scratch()
+    g = fw__tr_gitcmd(d)
+    if (g == "") {
+        fw_scratch_done(d)
+        return(0)
+    }
+    g = g + " -C " + fw__cliarg(proot)
+    if (fw_run(g + " rev-parse --show-prefix", d, 60)) {
+        fw_scratch_done(d)
+        return(0)
+    }
+    projpre = fw_clean(fw_run_out(d))
+    treepre = (base == "" ? projpre : projpre + base + "/")
+    if (rows(dirs) == 0) {
+        fw_scratch_done(d)
+        return(1)
+    }
+    // A trailing slash makes git match folder-only rules.
+    list = d + "/dirs.bin"
+    fh = fopen(list, "w")
+    for (i = 1; i <= rows(dirs); i++) fwrite(fh, dirs[i] + "/" + char(0))
+    fclose(fh)
+    listarg = (fw_windows() ? fw_dq() + subinstr(list, "/", char(92)) + fw_dq() : fw_shq(list))
+    rc = fw_run(g + " check-ignore -v -z --stdin < " + listarg, d, 300)
+    if (rc != 0 & rc != 1) {
+        fw_scratch_done(d)
+        return(0)
+    }
+    f = fw__tr_split0(fw_run_out(d))
+    fw_scratch_done(d)
+    for (i = 1; i + 3 <= rows(f); i = i + 4) {
+        rule = f[i + 2]
+        if (substr(rule, 1, 1) == "!") continue
+        q = f[i + 3]
+        if (fw_endswith(q, "/")) q = substr(q, 1, strlen(q) - 1)
+        asarray(fw__tr_ancign, q, (rule, fw__tr_source(f[i], treepre, projpre), f[i + 1]))
+    }
+    return(1)
+}
+
 // Symbolic links under the tree root, relative to it, in the external
 // fw__tr_links. They publish as files and are never followed. Windows
 // skips the search.
@@ -282,12 +346,20 @@ string rowvector fw__tr_ignored(string scalar p, real scalar isdir)
     external string matrix fw__tr_gi
     external string scalar fw__tr_method, fw__tr_giprefix
     if (fw__tr_method == "git") {
+        // git lists an ignored folder once, as folder/, for all inside it.
+        parts = tokens(p, "/")
+        parts = select(parts, parts :!= "/")
+        up = ""
+        for (k = 1; k < cols(parts); k++) {
+            up = (up == "" ? parts[k] : up + "/" + parts[k])
+            if (asarray_contains(fw__tr_ign, up + "/")) return(asarray(fw__tr_ign, up + "/"))
+        }
         key = p + (isdir ? "/" : "")
         if (asarray_contains(fw__tr_ign, key)) return(asarray(fw__tr_ign, key))
         return(J(1, 0, ""))
     }
     if (fw__tr_method == "gitignore") {
-        k = fw_tree_match(fw__tr_gi, fw__tr_giprefix + p, isdir)
+        k = fw_tree_ignored(fw__tr_gi, fw__tr_giprefix + p, isdir)
         if (k) return((fw__tr_gi[k, 4], ".gitignore", fw__tr_gi[k, 5]))
     }
     return(J(1, 0, ""))
@@ -447,7 +519,7 @@ void fw__tr_addkids(string scalar rel, string matrix rows_)
 // depth is missing for no limit. hide leaves ignored paths out.
 void fw_tree_build(string scalar paths_in, real scalar depth, string scalar exclude, real scalar hide)
 {
-    external transmorphic scalar fw__tr_kids, fw__tr_ign, fw__tr_links
+    external transmorphic scalar fw__tr_kids, fw__tr_ign, fw__tr_links, fw__tr_ancign
     external string matrix fw__tr_gi, fw__tr_ex
     external string scalar fw__tr_method, fw__tr_giprefix
     external string colvector fw__tr_privdirs
@@ -500,24 +572,94 @@ void fw_tree_build(string scalar paths_in, real scalar depth, string scalar excl
         specs = J(1, 0, "")
     }
 
+    // Every folder from the project root down to each chosen folder, which
+    // the privacy checks cover before anything under them is listed.
+    anc = J(0, 1, "")
+    for (i = 1; i <= cols(rels); i++) {
+        parts = tokens(rels[i], "/")
+        parts = select(parts, parts :!= "/")
+        up = ""
+        for (k = 1; k <= cols(parts); k++) {
+            up = (up == "" ? parts[k] : up + "/" + parts[k])
+            if (!rows(anc) | !anyof(anc, up)) anc = anc \ up
+        }
+    }
+
     // Git decides what is ignored. Without it, the root .gitignore does.
     fw__tr_gi = J(0, 5, "")
     fw__tr_giprefix = (base == "" ? "" : base + "/")
-    if (fw__tr_git(treeroot, specs, base)) fw__tr_method = "git"
+    gitok = fw__tr_git_dirs(proot, anc, base)
+    if (!gitok & fileexists(proot + "/.gitignore")) fw__tr_gi = fw_tree_gitignore(proot + "/.gitignore")
+
+    // For each chosen folder, the highest folder on its way down that is
+    // private or ignored: (path, private, rule, source, line), path "" for
+    // none. Nothing under that folder is listed.
+    B = J(cols(rels), 5, "")
+    priv = 0
+    privpath = ""
+    for (i = 1; i <= cols(rels); i++) {
+        parts = tokens(rels[i], "/")
+        parts = select(parts, parts :!= "/")
+        up = ""
+        for (k = 1; k <= cols(parts); k++) {
+            up = (up == "" ? parts[k] : up + "/" + parts[k])
+            isp = fw__tr_private(proot + "/" + up, parts[k])
+            ig = J(1, 0, "")
+            if (gitok) {
+                if (asarray_contains(fw__tr_ancign, up)) ig = asarray(fw__tr_ancign, up)
+            }
+            else if (rows(fw__tr_gi)) {
+                h = fw_tree_match(fw__tr_gi, up, 1)
+                if (h) ig = (fw__tr_gi[h, 4], ".gitignore", fw__tr_gi[h, 5])
+            }
+            if (isp | cols(ig)) {
+                B[i, .] = (up, (isp ? "1" : ""), (cols(ig) ? ig : ("", "", "")))
+                // A folder under a private folder is private too.
+                if (!isp) {
+                    for (m = k + 1; m <= cols(parts) & !isp; m++) {
+                        isp = fw__tr_private(proot + "/" + invtokens(parts[|1 \ m|], "/"), parts[m])
+                    }
+                }
+                if (isp & !priv) {
+                    priv = 1
+                    privpath = rels[i]
+                }
+                break
+            }
+        }
+    }
+
+    // A chosen folder that is ignored, or inside an ignored folder, shows
+    // as one group of its files by rule, never by name.
+    rootig = (!multi & base != "" & B[1, 3] != "")
+    if (gitok & (multi | !rootig)) gitok = fw__tr_git(treeroot, specs, base)
+    if (gitok) fw__tr_method = "git"
     else if (fileexists(proot + "/.gitignore")) {
         fw__tr_method = "gitignore"
-        fw__tr_gi = fw_tree_gitignore(proot + "/.gitignore")
+        if (!rows(fw__tr_gi)) fw__tr_gi = fw_tree_gitignore(proot + "/.gitignore")
     }
     else fw__tr_method = "none"
     fw__tr_find_links(treeroot)
 
-    if (!multi) fw__tr_walk(treeroot, "", 1)
+    if (!multi) {
+        if (!rootig) fw__tr_walk(treeroot, "", 1)
+        else {
+            fw__tr_addkids("", J(0, fw__tr_cols(), ""))
+            if (!fw__tr_hide) {
+                fw__tr_addkids("", ("", "", "ignfile", "", "1", "", B[|1, 3 \ 1, 5|], strofreal(fw__tr_hidden(treeroot, ""))))
+            }
+        }
+    }
     else {
         fw__tr_addkids("", J(0, fw__tr_cols(), ""))
-        rels = sort(rels', 1)'
+        o = order(rels', 1)
+        rels = (rels')[o]'
+        B = B[o, .]
         for (i = 1; i <= cols(rels); i++) {
-            // The folders above a chosen folder are listed with only it.
-            parts = tokens(rels[i], "/")
+            // Folders above a chosen folder are listed with only it, down
+            // to a private or ignored folder, which is a stub.
+            stop = (B[i, 1] != "" ? B[i, 1] : rels[i])
+            parts = tokens(stop, "/")
             parts = select(parts, parts :!= "/")
             up = ""
             for (k = 1; k < cols(parts); k++) {
@@ -526,6 +668,16 @@ void fw_tree_build(string scalar paths_in, real scalar depth, string scalar excl
                 if (!rows(have) | !anyof(have[., 2], p)) fw__tr_addkids(up, (parts[k], p, "dir", "", "", "", "", "", "", ""))
                 if (!asarray_contains(fw__tr_kids, p)) fw__tr_addkids(p, J(0, fw__tr_cols(), ""))
                 up = p
+            }
+            have = asarray(fw__tr_kids, up)
+            if (rows(have)) {
+                if (anyof(have[., 2], stop)) continue
+            }
+            if (B[i, 1] != "") {
+                if (fw__tr_excluded(stop, 1) | (B[i, 3] != "" & fw__tr_hide)) continue
+                fw__tr_addkids(up, (parts[cols(parts)], stop, "dir", B[i, 2], (B[i, 3] != "" ? "1" : ""), "",
+                    B[|i, 3 \ i, 5|], strofreal(fw__tr_hidden(proot + "/" + stop, stop))))
+                continue
             }
             // Depth counts from the chosen folder.
             row = fw__tr_dirrow(proot + "/" + rels[i], rels[i], 0, 0)
@@ -536,18 +688,8 @@ void fw_tree_build(string scalar paths_in, real scalar depth, string scalar excl
         }
         fw__tr_sortkids()
     }
-    // A chosen folder that is private, or inside a private folder.
-    priv = 0
-    if (!multi & base != "") {
-        parts = tokens(base, "/")
-        parts = select(parts, parts :!= "/")
-        up = proot
-        for (k = 1; k <= cols(parts); k++) {
-            up = up + "/" + parts[k]
-            if (fw__tr_private(up, parts[k])) priv = 1
-        }
-    }
     st_local("fw_tree_private", strofreal(priv))
+    st_local("fw_tree_privpath", privpath)
     st_local("fw_tree_root", fw_basename(multi | base == "" ? proot : treeroot))
     st_local("fw_tree_base", base)
     st_local("fw_tree_method", fw__tr_method)
@@ -579,9 +721,12 @@ string matrix fw__tr_groups(string matrix K)
     G = J(0, 5, "")
     for (i = 1; i <= rows(K); i++) {
         if (K[i, 3] != "ignfile") continue
+        // A row with a count stands for that many files: a chosen folder
+        // inside an ignored folder.
+        w = (K[i, 10] == "" ? 1 : strtoreal(K[i, 10]))
         k = (rows(G) ? select(1::rows(G), G[., 1] :== K[i, 7] :& G[., 2] :== K[i, 8]) : J(0, 1, .))
-        if (rows(k)) G[k[1], 4] = strofreal(strtoreal(G[k[1], 4]) + 1)
-        else G = G \ (K[i, 7], K[i, 8], K[i, 9], "1", strofreal(i))
+        if (rows(k)) G[k[1], 4] = strofreal(strtoreal(G[k[1], 4]) + w)
+        else G = G \ (K[i, 7], K[i, 8], K[i, 9], strofreal(w), strofreal(i))
     }
     if (rows(G) > 1) G = G[order(ustrlower(G[., 1]), 1), .]
     return(G)
@@ -755,7 +900,12 @@ string matrix fw__tr_view(string scalar rel, real scalar publish)
         why = fw__tr_why(G[g, 1], G[g, 2], G[g, 3])
         name = G[g, 1]
         if (fw_endswith(name, "/")) name = substr(name, 1, strlen(name) - 1)
-        if (publish) {
+        // A group with no file names to list shows as it publishes.
+        named = 0
+        for (i = 1; i <= rows(K); i++) {
+            if (K[i, 3] == "ignfile" & K[i, 7] == G[g, 1] & K[i, 8] == G[g, 2] & K[i, 10] == "") named = 1
+        }
+        if (publish | !named) {
             out = out \ (name, why + " · " + fw__tr_files(strtoreal(G[g, 4])), char(31))
             continue
         }

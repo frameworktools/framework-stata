@@ -151,14 +151,23 @@ string scalar fw_html_escape(string scalar s_in)
     return(s)
 }
 
-// Percent-encode a slug for links, as urllib.parse.quote does.
-string scalar fw_url_quote(string scalar s)
+// Percent-encode a relative path for links, as urllib.parse.quote does:
+// "/" stays. With segment nonzero, "/" is encoded too, as quote(s, safe="")
+// does, for one path segment or a query value; a segment of only dots is
+// encoded so curl cannot read it as a step up.
+string scalar fw_url_quote(string scalar s, | real scalar segment)
 {
+    seg = (args() > 1 ? segment != 0 : 0)
+    safe = (seg ? "^[A-Za-z0-9_.~-]$" : "^[A-Za-z0-9_.~/-]$")
+    dots = (seg & regexm(s, "^[.]+$"))
     out = ""
     for (i = 1; i <= strlen(s); i++) {
         ch = substr(s, i, 1)
-        if (regexm(ch, "^[A-Za-z0-9_.~/-]$")) out = out + ch
-        else out = out + "%" + strupper(inbase(16, ascii(ch)))
+        if (regexm(ch, safe) & !dots) out = out + ch
+        else {
+            h = strupper(inbase(16, ascii(ch)))
+            out = out + "%" + (strlen(h) < 2 ? "0" : "") + h
+        }
     }
     return(out)
 }
@@ -376,7 +385,7 @@ void fw_folder_deliver(string scalar bundle, string scalar site, string scalar b
             fw_json_str("title") + ":" + fw_json_strornull(et) + "," +
             fw_json_str("kind") + ":" + fw_json_strornull(fw_get(E, "kind")) + "," +
             fw_json_str("description") + ":" + fw_json_strornull(fw_get(E, "description")) + "}"
-        rows_html = rows_html + "<li><a href=" + fw_dq() + fw_url_quote(es) + "/" + fw_dq() + ">" + fw_html_escape(et) + "</a></li>"
+        rows_html = rows_html + "<li><a href=" + fw_dq() + fw_url_quote(es, 1) + "/" + fw_dq() + ">" + fw_html_escape(et) + "</a></li>"
     }
     fw_writefile(site + "/index.json", "[" + invtokens(entries, ",") + "]")
     fw_writefile(site + "/index.html",
@@ -448,7 +457,7 @@ void fw_track_external(string scalar root, string scalar bundle, string scalar m
         fw_json_str("sha256") + ":" + fw_json_str(sha) + "," +
         fw_json_str("published_at") + ":" + fw_json_str(fw_get(A, "created_at")) + "," +
         fw_json_str("visibility") + ":" + fw_json_str(visibility != "" ? visibility : "public") + "}"
-    status = fw_http("track", "POST", url + "/api/v1/projects/" + fw_url_quote(pslug) + "/artifacts/external",
+    status = fw_http("track", "POST", url + "/api/v1/projects/" + fw_url_quote(pslug, 1) + "/artifacts/external",
         "project", root, d, body, J(0, 3, ""), 30)
     if (status < 200 | status >= 300) {
         printf("{txt}Published, but Cloud tracking failed: %s\n", fw_http_reason(status, d, "track", url))
@@ -621,8 +630,8 @@ void fw_flatten_run(string scalar root, string scalar artifact, string scalar pr
         fw_error("Flattening needs curl. It ships with macOS, Linux, and Windows 10 or later. Run fw_setup for details.", 601)
     }
     kind = (fw_have_project_token(root) ? "project" : "user")
-    target = url + "/api/v1/artifacts/" + fw_url_quote(artifact) + "/flatten"
-    if (project != "") target = target + "?project=" + fw_url_quote(project)
+    target = url + "/api/v1/artifacts/" + fw_url_quote(artifact, 1) + "/flatten"
+    if (project != "") target = target + "?project=" + fw_url_quote(project, 1)
     status = fw_http("flatten", "POST", target, kind, root, d, "", J(0, 3, ""), 300)
     if (status < 200 | status >= 300) {
         msg = fw__response_message(d + "/flatten.json")

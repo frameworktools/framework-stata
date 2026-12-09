@@ -209,6 +209,11 @@ capture noisily {
     mata: assert(fw_tree_match(R, "file10.csv", 0) == 0)
     mata: assert(fw_tree_match(R, "#hash", 0) == 9)
     mata: assert(fw_tree_match(R, "logs/a/b", 0) == 10)
+    * A folder-only rule covers what is inside the folder.
+    mata: assert(fw_tree_match(R, "build/x.txt", 0) == 0)
+    mata: assert(fw_tree_ignored(R, "build/x.txt", 0) == 3)
+    mata: assert(fw_tree_ignored(R, "src/build/deep/y", 1) == 3)
+    mata: assert(fw_tree_ignored(R, "src/x.txt", 0) == 0)
     mata: assert(R[1, 4] == "*.log" & R[1, 5] == "3")
 }
 t_end `=_rc'
@@ -313,6 +318,48 @@ capture noisily {
     * A private folder's own structure does not publish.
     capture noisily fw_structure data/private, publish
     assert _rc == 198
+}
+t_end `=_rc'
+
+t_begin structure: chosen folders inside ignored or private folders publish no names
+capture noisily {
+    foreach mode in gitignore git {
+        if "`mode'" == "git" & `"`gitcmd'"' == "" continue
+        t_tree_fixture
+        local root `"`r(root)'"'
+        mkdir `"`root'/data/raw/sub"'
+        mkdir `"`root'/data/private/sub"'
+        t_write `"`root'/data/raw/sub/c.csv"' "x"
+        t_write `"`root'/data/private/sub/d.csv"' "x"
+        if "`mode'" == "git" {
+            mata: d = fw_scratch(); rc = fw_run(st_local("gitcmd") + " -C " + fw__cliarg(st_local("root")) + " init -q", d); fw_scratch_done(d); assert(rc == 0)
+        }
+        quietly cd `"`root'"'
+        fw_project, quietly
+        * Several folders: each stops at the highest ignored or private folder.
+        fw_structure data/raw/sub data/private/sub R, saving(`"`root'/../m.json"')
+        t_eq `"`r(method)'"' "`mode'"
+        t_tree_same `"`root'/../m.json"' `""R|dir|||||" "R/clean.R|file|||||" "data|dir|||||" "data/private|dir||||2|private" "data/raw|dir|data/raw/|.gitignore|1|3|""'
+        * One folder inside an ignored folder: one group, no names.
+        fw_structure data/raw/sub, saving(`"`root'/../s.json"')
+        t_eq `"`r(method)'"' "`mode'"
+        t_tree_same `"`root'/../s.json"' `""|ignored|data/raw/|.gitignore|1|1|""'
+        fw_structure data/raw, saving(`"`root'/../r.json"')
+        t_tree_same `"`root'/../r.json"' `""|ignored|data/raw/|.gitignore|1|3|""'
+        foreach f in m s r {
+            mata: s = fw_readfile(st_local("root") + "/../`f'.json")
+            foreach leak in a.csv b.csv c.csv d.csv ids.csv {
+                mata: assert(!strpos(s, "`leak'"))
+            }
+        }
+        * A chosen folder inside a private folder does not publish.
+        t_log_begin
+        capture noisily fw_structure data/private/sub R, publish
+        local rc = _rc
+        t_log_end
+        assert `rc' == 198
+        t_log_has "data/private/sub is in a private folder"
+    }
 }
 t_end `=_rc'
 

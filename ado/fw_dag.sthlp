@@ -68,7 +68,7 @@ DAGitty text before it publishes.
 {pstd}
 {cmd:fw_dag using} {it:filename} publishes a DAGitty file, such as one saved
 from dagitty.net. The file sets its own roles, as in {bf:smoking [exposure]}.
-A file publishes as it is, unless {opt labels()} adds labels.
+Its text goes into the same {bf:dag} document, with any {opt labels()}.
 
 {pstd}
 Framework Cloud checks the graph when it publishes. A graph with a directed

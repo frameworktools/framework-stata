@@ -11,8 +11,9 @@ program define fw_flatten, rclass
     }
     * A project's token reaches its own artifacts. Outside a project, the
     * account token from fw_login is used.
-    capture mata: fw_S()
-    if _rc capture fw_project, quietly
+    * A session that has moved into another project uses that project.
+    mata: st_local("moved", strofreal(fw_project_moved()))
+    if `moved' capture fw_project, quietly
     local root
     capture mata: fw_S()
     if !_rc local root `"$fw_root"'

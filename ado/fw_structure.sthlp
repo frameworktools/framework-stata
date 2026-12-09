@@ -84,7 +84,10 @@ or {bf:.git/info/exclude}, shows its source as {bf:global} or
 {pstd}
 File counts stop at 10,000, shown as "10,000+ files". A private folder's own
 structure does not publish: {cmd:fw_structure data/private, publish} stops with
-an error.
+an error, as does any chosen folder inside a private folder. With several
+folders, the folders above each one stop at the first private or ignored
+folder, which shows as a stub. A single chosen folder that is ignored, or
+inside an ignored folder, shows as one group with its rule and a file count.
 
 
 {title:Ignored paths}

@@ -228,39 +228,60 @@ case "$action" in
     host=$1; server=$2; out=$3
     svc="framework-cloud:$host"
     # Revoke each stored token that logout removes, then remove it.
-    # FW_CLOUD_TOKEN is not removed, so it is not revoked.
-    ktok=""
+    # FW_CLOUD_TOKEN is not removed, so it is not revoked. For framework.pub,
+    # the older keyring entry and ~/.secrets/framework/token go too, as R and
+    # Python remove them.
+    legacy=""; lfile=""
+    if [ "$host" = framework.pub ]; then legacy=framework.pub; lfile="$HOME/.secrets/framework/token"; fi
+    ktok=""; ltok=""
     if [ "$(uname -s)" = Darwin ]; then
       ktok=$(security find-generic-password -s "$svc" -a token -w 2>/dev/null) || ktok=""
       ktok=$(unwrap_keychain "$ktok")
+      if [ -n "$legacy" ]; then
+        ltok=$(security find-generic-password -s "$legacy" -a token -w 2>/dev/null) || ltok=""
+        ltok=$(unwrap_keychain "$ltok")
+      fi
     elif have_secret_service; then
       ktok=$(secret-tool lookup service "$svc" username token 2>/dev/null) || ktok=""
+      if [ -n "$legacy" ]; then
+        ltok=$(secret-tool lookup service "$legacy" username token 2>/dev/null) || ltok=""
+      fi
     fi
     f="$(cfgdir)/$(tokname "$host")"
     ftok=""
     if [ -f "$f" ]; then ftok=$(firstline "$f"); fi
     etok=""
     if [ -n "${FW_TOKEN_FILE:-}" ] && [ -f "$FW_TOKEN_FILE" ]; then etok=$(firstline "$FW_TOKEN_FILE"); fi
-    tried=0; failed=0; done1=""; done2=""
-    for t in "$ktok" "$ftok" "$etok"; do
-      if [ -z "$t" ] || [ "$t" = "$done1" ] || [ "$t" = "$done2" ]; then continue; fi
+    otok=""
+    if [ -n "$lfile" ] && [ -f "$lfile" ]; then otok=$(firstline "$lfile"); fi
+    tried=0; failed=0; seen=" "
+    for t in "$ktok" "$ltok" "$ftok" "$etok" "$otok"; do
+      if [ -z "$t" ]; then continue; fi
+      case "$seen" in *" $t "*) continue ;; esac
       tried=1
       revoke_token "$t" "$server" "$out" || failed=1
-      if [ -z "$done1" ]; then done1=$t; else done2=$t; fi
+      seen="$seen$t "
     done
     rm -f "$out/revoke.cfg" "$out/revoke.json" "$out/status.txt"
-    ktok=""; ftok=""; etok=""; t=""; done1=""; done2=""
+    ktok=""; ltok=""; ftok=""; etok=""; otok=""; t=""; seen=""
     if [ "$tried" = 1 ]; then
       if [ "$failed" = 1 ]; then printf 'not-revoked\n'; else printf 'revoked\n'; fi
     fi
     removed=""
     if [ "$(uname -s)" = Darwin ]; then
       security delete-generic-password -s "$svc" -a token >/dev/null 2>&1 && removed="$removed keyring"
+      if [ -n "$legacy" ]; then
+        security delete-generic-password -s "$legacy" -a token >/dev/null 2>&1 && removed="$removed keyring ($legacy)"
+      fi
     elif have_secret_service; then
       secret-tool clear service "$svc" username token >/dev/null 2>&1 && removed="$removed keyring"
+      if [ -n "$legacy" ] && [ -n "$(secret-tool lookup service "$legacy" username token 2>/dev/null)" ]; then
+        secret-tool clear service "$legacy" username token >/dev/null 2>&1 && removed="$removed keyring ($legacy)"
+      fi
     fi
     if [ -f "$f" ]; then rm -f "$f" && removed="$removed $f"; fi
     if [ -n "${FW_TOKEN_FILE:-}" ] && [ -f "$FW_TOKEN_FILE" ]; then rm -f "$FW_TOKEN_FILE" && removed="$removed $FW_TOKEN_FILE"; fi
+    if [ -n "$lfile" ] && [ -f "$lfile" ]; then rm -f "$lfile" && removed="$removed $lfile"; fi
     r="$(rcfgdir)/$(tokname "$host")"
     if [ -f "$r" ]; then printf 'r-file %s\n' "$r"; fi
     printf 'removed%s\n' "$removed"

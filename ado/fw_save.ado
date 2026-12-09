@@ -5,7 +5,11 @@ program define fw_save, rclass
     * unlocked is accepted and ignored: saves are unlocked unless lock is given.
     syntax anything(name=name id="dataset name") [, REPLACE LOCK UNLOCKED UNLOCK OUTside OPTions(string asis)]
     _fw_need_project
-    gettoken name : name
+    gettoken name rest : name
+    if `"`rest'"' != "" {
+        display as error "fw_save saves one dataset at a time."
+        exit 198
+    }
     mata: fw_data_resolve(st_local("name"), 1)
     quietly datasignature
     local sig `"`r(datasignature)'"'

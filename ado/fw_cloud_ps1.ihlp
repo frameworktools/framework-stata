@@ -233,13 +233,22 @@ switch ($action) {
     'logout' {
         $h = $args[1]; $server = $args[2]; $out = $args[3]
         # Revoke each stored token that logout removes, then remove it.
-        # FW_CLOUD_TOKEN is not removed, so it is not revoked.
+        # FW_CLOUD_TOKEN is not removed, so it is not revoked. For framework.pub,
+        # the older credential and ~/.secrets/framework/token go too, as R and
+        # Python remove them.
+        $legacy = $null; $lfile = $null
+        if ($h -eq 'framework.pub') {
+            $legacy = ':framework.pub:token'
+            $lfile = Join-Path $env:USERPROFILE '.secrets\framework\token'
+        }
         $toks = @()
         $t = [FwCred]::Read(':framework-cloud:' + $h + ':token')
         if ($t) { $toks += $t }
+        if ($legacy) { $t = [FwCred]::Read($legacy); if ($t) { $toks += $t } }
         $f = Join-Path (CfgDir) (TokName $h)
         if (Test-Path -LiteralPath $f) { $toks += (FirstLine $f) }
         if ($env:FW_TOKEN_FILE -and (Test-Path -LiteralPath $env:FW_TOKEN_FILE)) { $toks += (FirstLine $env:FW_TOKEN_FILE) }
+        if ($lfile -and (Test-Path -LiteralPath $lfile)) { $toks += (FirstLine $lfile) }
         $toks = @($toks | Where-Object { $_ } | Select-Object -Unique)
         if ($toks.Count -gt 0) {
             $ok = $true
@@ -249,11 +258,13 @@ switch ($action) {
         $toks = $null; $t = $null
         $removed = ''
         if ([FwCred]::Delete(':framework-cloud:' + $h + ':token')) { $removed += ' keyring' }
+        if ($legacy -and [FwCred]::Delete($legacy)) { $removed += ' keyring (framework.pub)' }
         $f = Join-Path (CfgDir) (TokName $h)
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force; $removed += ' ' + $f }
         if ($env:FW_TOKEN_FILE -and (Test-Path -LiteralPath $env:FW_TOKEN_FILE)) {
             Remove-Item -LiteralPath $env:FW_TOKEN_FILE -Force; $removed += ' ' + $env:FW_TOKEN_FILE
         }
+        if ($lfile -and (Test-Path -LiteralPath $lfile)) { Remove-Item -LiteralPath $lfile -Force; $removed += ' ' + $lfile }
         $r = Join-Path (RCfgDir) (TokName $h)
         if (Test-Path -LiteralPath $r) { Write-Output ('r-file ' + $r) }
         Write-Output ('removed' + $removed)

@@ -516,10 +516,36 @@ string rowvector fw_na_list(string scalar s)
     return(out)
 }
 
+// 1 for each cell written as a plain decimal number, as readr reads one:
+// an optional sign, digits with an optional point, and an optional
+// exponent. Multi-digit integer parts may not start with 0, so codes such
+// as 02138 stay text. Stata's 1d2 and .a are not numbers here.
+real colvector fw__plain_number(string colvector t)
+{
+    ok = J(rows(t), 1, 0)
+    for (i = 1; i <= rows(t); i++) {
+        ok[i] = regexm(t[i], "^[+-]?(0|[1-9][0-9]*)?([.][0-9]*)?([eE][+-]?[0-9]+)?$") &
+            regexm(t[i], "^[+-]?[.]?[0-9]")
+    }
+    return(ok)
+}
+
+// The column numbers an import delimited stringcols() option names, or
+// J(1, 0, .) without one. _all gives every column.
+real rowvector fw__stringcols(string scalar opts)
+{
+    if (!regexm(opts, "(^|[ ,])stringc[a-z]*[(]([^)]*)[)]")) return(J(1, 0, .))
+    spec = strtrim(regexs(2))
+    if (spec == "_all") return(1..max((st_nvar(), 1)))
+    if (_stata("quietly numlist " + fw_dq() + spec + fw_dq() + ", integer range(>=1)", 1)) return(J(1, 0, .))
+    return(strtoreal(tokens(st_global("r(numlist)"))))
+}
+
 // After import: blank the NA text in string columns and turn a column that
 // is then all numbers into a numeric one, as R's readr does. destring makes
-// doubles, or floats with asfloat. Sets local fw_na_cols (columns changed).
-void fw_import_na(string rowvector na, real scalar asfloat)
+// doubles, or floats with asfloat. Columns named in a stringcols() import
+// option stay text. Sets local fw_na_cols (columns changed).
+void fw_import_na(string rowvector na, real scalar asfloat, | string scalar opts)
 {
     changed = 0
     conv = J(1, 0, "")
@@ -527,6 +553,7 @@ void fw_import_na(string rowvector na, real scalar asfloat)
         st_local("fw_na_cols", "0")
         return
     }
+    keep = fw__stringcols(opts)
     // Numbers in the list, such as -99, also apply to numeric columns.
     nums = J(1, 0, .)
     for (k = 1; k <= cols(na); k++) {
@@ -554,7 +581,7 @@ void fw_import_na(string rowvector na, real scalar asfloat)
         idx = selectindex(isna)
         t[idx] = J(rows(idx), 1, "")
         rest = select(t, t :!= "")
-        if (rows(rest) == 0 | !missing(strtoreal(rest))) {
+        if (!anyof(keep, j) & (rows(rest) == 0 | all(fw__plain_number(rest)))) {
             st_sstore(., j, t)
             conv = conv, st_varname(j)
         }

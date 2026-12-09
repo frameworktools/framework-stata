@@ -111,6 +111,16 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin dag: a DAGitty file saved as .json is dag.json
+capture noisily {
+    fw_dag using `"`d'/model.dagitty"', nopublish saving(`"`d'/plain.json"')
+    mata: J = fw_json_read(st_local("d") + "/plain.json")
+    mata: assert(fw_get(J, "schema") == "framework.artifact/v1")
+    mata: assert(fw_get(J, "kind") == "dag")
+    mata: assert(fw_get(J, "dagitty") == "dag {" + char(10) + "x [exposure]" + char(10) + "y [outcome]" + char(10) + "x -> y" + char(10) + "}")
+}
+t_end `=_rc'
+
 t_begin dag: mistakes stop with a message
 capture noisily {
     t_log_begin

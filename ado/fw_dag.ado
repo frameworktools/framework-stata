@@ -86,14 +86,13 @@ program define fw_dag, rclass
     display as text "DAGitty model:"
     mata: fw_dag_show(st_local("fw_dag_text"))
 
-    * A file with nothing to add goes as it is. Anything else is dag.json.
-    local asis = (`"`using'"' != "" & `"`labjson'"' == "")
+    * The DAG publishes as dag.json, the framework.artifact/v1 document, so
+    * readers get its representation. A DAGitty file is read into it too.
     mata: st_local("scratch", fw_scratch())
     local file `"`scratch'/dag.json"'
-    if `asis' local file `"`using'"'
 
     capture noisily {
-        if !`asis' mata: fw_dag_write(st_local("file"), st_local("fw_dag_text"), st_local("labjson"), st_local("code"))
+        mata: fw_dag_write(st_local("file"), st_local("fw_dag_text"), st_local("labjson"), st_local("code"))
         if `"`savepath'"' != "" {
             mata: st_local("saveext", fw_ext(st_local("savepath")))
             if "`saveext'" == ".dagitty" mata: fw_writefile(st_local("savepath"), st_local("fw_dag_text") + fw_nl())
@@ -103,19 +102,15 @@ program define fw_dag, rclass
         if "`publish'" != "nopublish" {
             * The private-path check applies to the DAGitty file, not to the
             * scratch copy Stata wrote.
-            local incpriv `includeprivate'
-            if !`asis' {
-                if `"`using'"' != "" & "`includeprivate'" == "" {
-                    mata: st_local("nflag", strofreal(rows(fw_private_flagged(st_local("using")))))
-                    if `nflag' {
-                        display as error `"`using' has 'private' in its path. Review it, then add the includeprivate option to publish it."'
-                        exit 198
-                    }
+            if `"`using'"' != "" & "`includeprivate'" == "" {
+                mata: st_local("nflag", strofreal(rows(fw_private_flagged(st_local("using")))))
+                if `nflag' {
+                    display as error `"`using' has 'private' in its path. Review it, then add the includeprivate option to publish it."'
+                    exit 198
                 }
-                local incpriv includeprivate
             }
             fw_publish `"`file'"', slug(`"`slug'"') title(`"`title'"') description(`"`description'"') ///
-                to(`"`to'"') visibility(`"`visibility'"') kind(dag) `incpriv' display(`"`display'"')
+                to(`"`to'"') visibility(`"`visibility'"') kind(dag) includeprivate display(`"`display'"')
         }
     }
     local rc = _rc

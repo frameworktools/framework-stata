@@ -53,7 +53,7 @@ program define fw_structure, rclass
     mata: fw_tree_build(st_local("paths"), `depth' == -1 ? . : `depth', st_local("exclude"), `hide')
     mata: fw_tree_marks(st_local("notes"), st_local("open"), st_local("highlight"))
     if "`publish'" != "" & `fw_tree_private' {
-        display as error `"`fw_tree_base' is a private folder. Its structure does not publish."'
+        display as error `"`fw_tree_privpath' is in a private folder. Its structure does not publish."'
         exit 198
     }
     mata: fw_tree_show(st_local("fw_tree_root"), "`publish'" != "")

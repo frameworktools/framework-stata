@@ -191,6 +191,41 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin estimates: mixed with several equations at one level
+capture noisily {
+    clear
+    set seed 20261209
+    set obs 400
+    gen school = ceil(_n / 40)
+    gen student = ceil(_n / 4)
+    gen z1 = rnormal()
+    gen z2 = rnormal()
+    gen y = z1 + school / 10 + z2 * rnormal() + rnormal()
+    mixed y z1 || school: z1, nocons || school: z2, nocons || student:
+    t_model
+    * school z1, school z2, student intercept, residual
+    t_get tables.1.row_count
+    t_eq "`r(v)'" "4"
+    t_get tables.1.rows.1.0
+    t_eq "`r(v)'" "school"
+    t_get tables.1.rows.1.1
+    t_eq "`r(v)'" "z2"
+    t_get tables.1.rows.1.3
+    assert reldif(real("`r(v)'"), exp(_b[lns1_2_1:_cons])) < 1e-9
+    t_get tables.1.rows.2.0
+    t_eq "`r(v)'" "student"
+    t_get tables.1.rows.2.3
+    assert reldif(real("`r(v)'"), exp(_b[lns2_1_1:_cons])) < 1e-9
+    t_metric n_groups.school
+    t_eq "`r(v)'" "10"
+    t_metric n_groups.student
+    t_eq "`r(v)'" "100"
+    mata: n = 0
+    mata: for (i = 0; i < strtoreal(fw_get(J, "metrics.#")); i++) n = n + (fw_get(J, "metrics." + strofreal(i) + ".name") == "n_groups.school")
+    mata: assert(n == 1)
+}
+t_end `=_rc'
+
 t_begin estimates: stcox gives hazard ratios with no intercept
 capture noisily {
     sysuse cancer, clear
@@ -680,6 +715,26 @@ capture noisily {
     assert reldif(real("`r(v)'"), S[1, 5]) < 1e-12
     t_metric confidence_level
     assert reldif(real("`r(v)'"), 0.8) < 1e-12
+}
+t_end `=_rc'
+
+t_begin estimates: bayesmh with only scalar parameters has no coefficients table
+capture noisily {
+    clear
+    set seed 20261209
+    set obs 50
+    gen y = rnormal(2, 1)
+    bayesmh y = ({mu}), likelihood(normal({var})) prior({mu}, normal(0, 100)) ///
+        prior({var}, igamma(1, 1)) mcmcsize(500) burnin(200) dots(0)
+    t_model
+    t_get tables.0.role
+    t_eq "`r(v)'" "parameters"
+    t_get tables.0.row_count
+    t_eq "`r(v)'" "2"
+    t_get tables.0.rows.0.0
+    t_eq "`r(v)'" "mu"
+    mata: n = strtoreal(fw_get(J, "tables.#"))
+    mata: for (i = 0; i < n; i++) assert(fw_get(J, "tables." + strofreal(i) + ".role") != "coefficients")
 }
 t_end `=_rc'
 

@@ -123,6 +123,22 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin paths: .. stops at the root, a drive, or a UNC share
+capture noisily {
+    mata: assert(fw_abs("/Users/../tmp") == "/tmp")
+    mata: assert(fw_abs("/a/../..") == "/")
+    mata: assert(fw_abs("C:/../foo") == "C:/foo")
+    mata: assert(fw_abs("C:/a/../../foo") == "C:/foo")
+    mata: assert(fw_abs("C:/a/..") == "C:/")
+    mata: assert(fw_abs("//server/share/x/../y") == "//server/share/y")
+    mata: assert(fw_abs(char(92) + char(92) + "server" + char(92) + "share") == "//server/share")
+    mata: assert(fw_abs("//server/share/../../x") == "//server/share/x")
+    local tmp = subinstr("`c(tmpdir)'", "\", "/", .)
+    capture fw_project, root("/Users/..`tmp'")
+    assert _rc != 3301
+}
+t_end `=_rc'
+
 t_begin paths: helpers leave their arguments unchanged
 capture noisily {
     * Mata passes arguments by reference. A helper that changed its

@@ -221,18 +221,24 @@ string scalar fw_abs(string scalar p_in, | string scalar base_in)
     p = fw_norm(p_in)
     if (fw_startswith(p, "~/") | p == "~") p = fw_home() + substr(p, 2, .)
     if (!fw_isabs(p)) p = fw_norm(base) + "/" + p
-    // Remove . and .. segments textually.
+    // Remove . and .. segments textually. A .. never climbs above the root:
+    // /, a drive (C:/), or a UNC share (//server/share).
     parts = tokens(p, "/")
     parts = select(parts, parts :!= "/")
-    out = J(1, 0, "")
-    for (i = 1; i <= cols(parts); i++) {
+    unc = fw_startswith(p, "//")
+    drive = (cols(parts) > 0 ? regexm(parts[1], "^[A-Za-z]:$") : 0)
+    keep = (unc ? min((2, cols(parts))) : drive)
+    out = (keep ? parts[|1 \ keep|] : J(1, 0, ""))
+    for (i = keep + 1; i <= cols(parts); i++) {
         if (parts[i] == ".") continue
         if (parts[i] == "..") {
-            if (cols(out) > 0) out = out[|1 \ cols(out) - 1|]
+            if (cols(out) > keep) out = (cols(out) > 1 ? out[|1 \ cols(out) - 1|] : J(1, 0, ""))
             continue
         }
         out = out, parts[i]
     }
+    if (unc) return("//" + invtokens(out, "/"))
+    if (drive) return(cols(out) == 1 ? out[1] + "/" : invtokens(out, "/"))
     lead = fw_startswith(p, "/") ? "/" : ""
     s = lead + invtokens(out, "/")
     return(s == "" ? "/" : s)
@@ -1010,6 +1016,8 @@ void fw_project_load(string scalar start, real scalar quiet)
             "Run Stata from inside the project folder, or use fw_project, root(<folder>).", 601)
     }
     S = fw_settings_read(root)
+    // The working directory at load time. fw_project_moved() compares it.
+    asarray(S, "__pwd", fw_abs(pwd()))
     p = findexternal("fw_settings")
     if (p == NULL) p = crexternal("fw_settings")
     *p = S
@@ -1077,6 +1085,20 @@ string scalar fw_project_name(transmorphic S)
         if (v != "") return(v)
     }
     return(fw_basename(asarray(S, "__root")))
+}
+
+// 1 when no project is loaded, or when the session has moved into another
+// project's folder since the loaded one was loaded. A working directory
+// outside every project keeps the loaded project, so fw_project, root()
+// stays in force there; so does the folder it was loaded from.
+real scalar fw_project_moved()
+{
+    p = findexternal("fw_settings")
+    if (p == NULL) return(1)
+    here = fw_abs(pwd())
+    if (here == asarray(*p, "__pwd")) return(0)
+    r = fw_find_root(here)
+    return(r != "" & r != asarray(*p, "__root"))
 }
 
 transmorphic scalar fw_S()

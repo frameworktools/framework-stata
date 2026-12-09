@@ -5,7 +5,11 @@ program define fw_use, rclass
     syntax anything(name=name id="dataset name") [, CLEAR CHECK(string) OPTions(string asis) ///
         ASFLoat NA(string asis)]
     _fw_need_project
-    gettoken name : name
+    gettoken name rest : name
+    if `"`rest'"' != "" {
+        display as error "fw_use loads one dataset at a time."
+        exit 198
+    }
     if "`check'" == "" local check strict
     if !inlist("`check'", "strict", "warn", "off", "accept") {
         display as error "check() must be strict, warn, off, or accept."
@@ -62,7 +66,7 @@ program define fw_use, rclass
             mata: fw_stata_names(st_local("fw_record"))
         }
         if inlist("`fw_type'", "csv", "tsv") {
-            mata: fw_import_na(fw__na, "`asfloat'" != "")
+            mata: fw_import_na(fw__na, "`asfloat'" != "", st_local("options"))
         }
         mata: fw_import_renames(st_local("fw_path"))
     }

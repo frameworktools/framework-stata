@@ -88,6 +88,25 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin outputs: missing labeled and date cells stay bare NA
+capture noisily {
+    clear
+    set obs 3
+    generate byte answer = 1 in 1
+    replace answer = 2 in 3
+    label define yn2 1 "Yes" 2 "NA"
+    label values answer yn2
+    generate d = mdy(1, 2, 2020) in 1
+    format d %td
+    fw_table missing_cells
+    mata: L = fw_readlines(st_local("root") + "/outputs/tables/missing_cells.csv")
+    mata: assert(L[2] == "Yes,2020-01-02")
+    mata: assert(L[3] == "NA,NA")
+    * A label that reads NA is text, so it stays quoted.
+    mata: assert(L[4] == `""NA",NA"')
+}
+t_end `=_rc'
+
 t_begin outputs: fw_table saves a matrix with its row and column names
 capture noisily {
     matrix M = (1, 2.5 \ 3, .)

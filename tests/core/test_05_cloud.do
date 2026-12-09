@@ -319,7 +319,7 @@ capture noisily {
 }
 t_end `=_rc'
 
-t_begin cloud: fw_dag using sends a DAGitty file as it is
+t_begin cloud: fw_dag using sends a DAGitty file as dag.json
 capture noisily {
     t_write `"`root'/smoking.dagitty"' "dag {" "smoking [exposure]" "cancer [outcome]" "smoking -> cancer" "}"
     fw_dag using smoking.dagitty
@@ -328,7 +328,7 @@ capture noisily {
     mata: up = select(R, strpos(R, "/api/v1/documents") :> 0)
     mata: U = fw_json_parse(up[rows(up)])
     mata: assert(fw_get(U, "form.kind") == "dag")
-    mata: assert(fw_get(U, "form.file.filename") == "smoking.dagitty")
+    mata: assert(fw_get(U, "form.file.filename") == "dag.json")
 }
 t_end `=_rc'
 
@@ -555,6 +555,15 @@ capture noisily {
 }
 t_end `=_rc'
 
+t_begin cloud: fw_dag using to a folder destination has a representation
+capture noisily {
+    fw_dag using smoking.dagitty, to(lab) private
+    mata: R2 = fw_json_read(st_local("root") + "/site/smoking/representation.json")
+    mata: assert(fw_get(R2, "kind") == "dag")
+    mata: assert(strpos(fw_get(R2, "dagitty"), "smoking -> cancer") > 0)
+}
+t_end `=_rc'
+
 t_begin cloud: r(slug) matches the uploaded slug for an HTML report
 capture noisily {
     mkdir `"`root'/report_files"'
@@ -623,6 +632,39 @@ capture noisily {
     mata: assert(fw_get(U, "method") == "POST")
     mata: assert(fw_get(U, "path") == "/api/v1/artifacts/fig-price/flatten")
     mata: assert(fw_get(U, "auth") == "project")
+}
+t_end `=_rc'
+
+t_begin cloud: fw_flatten encodes the artifact as one path segment
+capture noisily {
+    mata: assert(fw_url_quote("../../x", 1) == "..%2F..%2Fx")
+    mata: assert(fw_url_quote("..", 1) == "%2E%2E")
+    mata: assert(fw_url_quote("figs/a b.png") == "figs/a%20b.png")
+    mata: assert(fw_url_quote("a" + char(9) + "b") == "a%09b")
+    mata: assert(fw_url_quote("lab/study?x=1&y", 1) == "lab%2Fstudy%3Fx%3D1%26y")
+    capture noisily fw_flatten "../../x", project("a/b") confirm
+    t_requests `"`log'"'
+    mata: up = select(R, strpos(R, "/flatten") :> 0)
+    mata: U = fw_json_parse(up[rows(up)])
+    mata: assert(fw_get(U, "path") == "/api/v1/artifacts/..%2F..%2Fx/flatten?project=a%2Fb")
+}
+t_end `=_rc'
+
+t_begin cloud: fw_flatten uses the project the session moved into
+capture noisily {
+    t_tmpdir
+    local other `"`r(dir)'"'
+    t_write `"`other'/settings.yml"' "project_name: other"
+    t_write `"`other'/.env"' "FW_CLOUD_URL=http://127.0.0.1:`port'" "FW_PROJECT_TOKEN=fw_test_other_token"
+    quietly cd `"`other'"'
+    capture noisily fw_flatten fig-price, confirm
+    t_eq `"$fw_root"' `"`other'"'
+    t_requests `"`log'"'
+    mata: up = select(R, strpos(R, "/flatten") :> 0)
+    mata: U = fw_json_parse(up[rows(up)])
+    mata: assert(fw_get(U, "auth") == "other")
+    quietly cd `"`root'"'
+    fw_project, quietly
 }
 t_end `=_rc'
 
@@ -751,6 +793,48 @@ capture noisily {
     assert _rc
     t_log_has "could not be revoked on 127.0.0.1:9"
     t_log_has "http://127.0.0.1:9/tokens"
+}
+t_end `=_rc'
+
+t_begin cloud: fw_logout removes framework.pub's older keyring entry and token file
+capture noisily {
+    if c(os) == "Windows" {
+        display as text "  (Windows: skipped)"
+    }
+    else {
+        * A fake home and a stand-in for security(1): the real keychain and
+        * ~/.secrets are never read or changed.
+        t_tmpdir
+        local lo `"`r(dir)'"'
+        foreach sub in home home/.secrets home/.secrets/framework bin out cfg {
+            mkdir `"`lo'/`sub'"'
+        }
+        t_write `"`lo'/home/.secrets/framework/token"' "fw_legacy_file_token"
+        copy `"$FW_TEST_REPO/tests/fixtures/fake_security.sh"' `"`lo'/bin/security"'
+        shell chmod +x "`lo'/bin/security"
+        quietly findfile fw_cloud_sh.ihlp
+        local script `"`r(fn)'"'
+        local path : environment PATH
+        t_requests `"`log'"'
+        mata: st_local("before", strofreal(rows(select(R, strpos(R, char(34) + "/api/v1/token" + char(34)) :> 0))))
+        shell env -u FW_TOKEN_FILE -u FW_CLOUD_TOKEN -u XDG_CONFIG_HOME -u R_USER_CONFIG_DIR -u DBUS_SESSION_BUS_ADDRESS HOME="`lo'/home" FW_CONFIG_HOME="`lo'/cfg" FW_STUB_LOG="`lo'/stub.log" PATH="`lo'/bin:`path'" sh "`script'" logout framework.pub http://127.0.0.1:`port' "`lo'/out" > "`lo'/result.txt"
+        mata: res = fw_readfile(st_local("lo") + "/result.txt")
+        mata: res
+        capture confirm file `"`lo'/home/.secrets/framework/token"'
+        assert _rc
+        mata: assert(strpos(res, st_local("lo") + "/home/.secrets/framework/token") > 0)
+        mata: assert(strpos(res, "revoked") > 0 & !strpos(res, "not-revoked"))
+        t_requests `"`log'"'
+        mata: n = rows(select(R, strpos(R, char(34) + "/api/v1/token" + char(34)) :> 0)) - strtoreal(st_local("before"))
+        mata: st_local("mac", strofreal(fw_macos()))
+        if `mac' {
+            mata: assert(strpos(res, "keyring (framework.pub)") > 0)
+            mata: stub = fw_readfile(st_local("lo") + "/stub.log")
+            mata: assert(strpos(stub, "delete-generic-password -s framework.pub -a token") > 0)
+            mata: assert(n == 2)
+        }
+        else mata: assert(n == 1)
+    }
 }
 t_end `=_rc'
 

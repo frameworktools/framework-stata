@@ -37,7 +37,10 @@ The extension picks the reader: {bf:.dta} uses {cmd:use}, {bf:.csv} and
 {cmd:fw_use} reads CSV and TSV files the way R's {bf:data_read()} does:
 
 {phang2}o  Empty cells and the text {bf:NA} are missing values. A column that
-holds only numbers and {bf:NA} becomes numeric. {opt na()} sets other markers.{p_end}
+holds only plain decimal numbers and {bf:NA} becomes numeric. Codes with
+leading zeros, such as {bf:02138}, stay text, as do columns named in an
+{cmd:import delimited} {opt stringcols()} option given in {opt options()}.
+{opt na()} sets other markers.{p_end}
 {phang2}o  Numeric columns are read with {cmd:asdouble}, so {bf:75.2} stays
 {bf:75.2} rather than the float {bf:75.19999695}.{p_end}
 {phang2}o  When import renames a column, because its name is longer than 32

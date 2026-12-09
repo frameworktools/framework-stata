@@ -50,7 +50,7 @@ Pass native Stata reader or writer flags through `options()`.
 
 `fw_use` aligns delimited imports with R's `data_read()` so shared catalog files produce consistent values across languages:
 
-- **Missing values.** Empty cells and `NA` strings import as missing values. Columns containing only numbers and `NA` import as numeric. Pass custom missing tokens with `na()`, such as `na("NA" "-99")`. Pass `na("")` to preserve literal `"NA"` text.
+- **Missing values.** Empty cells and `NA` strings import as missing values. Columns containing only plain decimal numbers and `NA` import as numeric. Codes with leading zeros, such as `02138`, stay text, as do columns named in `stringcols()` inside `options()`. Pass custom missing tokens with `na()`, such as `na("NA" "-99")`. Pass `na("")` to preserve literal `"NA"` text.
 - **Double precision.** Decimal columns import with `asdouble` so `75.2` remains `75.2` rather than `float` `75.19999695`. Add `asfloat` to use Stata's `float` default.
 - **Column renaming.** Stata restricts variable names to 32 characters without spaces. When `import delimited` shortens or alters a header beyond lowercasing, `fw_use` prints the old and new names and preserves the original header as the variable label. Pass `options(case(preserve))` to preserve uppercase characters.
 
