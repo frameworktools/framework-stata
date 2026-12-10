@@ -588,6 +588,68 @@ entries:
         runnable: false
     see_also: [fw_publish, "guide:snippets", "guide:publishing"]
 
+  - id: fw_dag
+    name: fw_dag
+    kind: command
+    category: publishing
+    summary: Publish a causal DAG
+    usage: |
+      fw_dag "path" ["path" ...] [, options]
+      fw_dag using filename [, options]
+    description: |
+      `fw_dag` publishes a `dag` artifact: a causal diagram with the DAGitty model text that defines it. A blog post or report that embeds it shows the drawing. Readers can copy the DAGitty text into dagitty.net or R's `dagitty` package and get the same graph back. Framework Cloud lays out and draws the graph, so Stata needs no graph of its own.
+
+      `fw_dag` *paths* writes the DAGitty text from the paths and the role options, prints it, then publishes it through `fw_publish` as a `framework.artifact/v1` document of kind `dag`. The document holds the labels and, as the code that built the graph, the `fw_dag` command as typed.
+
+      `fw_dag using` *filename* publishes a DAGitty file, such as one saved from dagitty.net. The file sets its own roles, as in `smoking [exposure]`. Its text goes into the same `dag` document, with any `labels()`.
+    details: |
+      A path names variables joined by arrows: `->` for a cause, `<-` for the same arrow written the other way, and `<->` for a common unobserved cause. A path can chain, as in `"age -> smoking -> cancer"`, and braces group names, as in `"{age sex} -> smoking"`. A name alone adds a variable with no arrows. Names may hold spaces, as in `"family income -> smoking"`. Put each path in double quotes.
+
+      Framework Cloud checks the graph when it publishes. A graph with a directed cycle fails with a message that names the problem. A graph holds at most 100 variables and 400 arrows. Framework draws DAGs only, so `--` undirected edges are refused.
+    parameters:
+      - name: path
+        description: Variables joined by `->`, `<-`, or `<->`, in double quotes. Give several paths, or `using` and a DAGitty file, not both.
+      - name: exposure(names), outcome(names), latent(names), adjusted(names), selected(names)
+        description: "The exposure, the outcome, variables that are not observed, variables the analysis adjusts for, and variables the sample was selected on. Each takes one or more names from the paths. Put a name with spaces in double quotes, as in `latent(\"tar deposits\")`. They go with paths only."
+      - name: labels(name "label" ...)
+        description: Labels readers see in place of names. Without it, a variable in the dataset in memory with the same name as a node lends its variable label. `labels()` wins over a variable label.
+      - name: novarlabels
+        description: Takes no labels from variables in memory.
+      - name: nocode
+        description: Leaves out the `fw_dag` command. A `using` file never carries one.
+      - name: slug(string), title(string), description(string)
+        description: "As in `fw_publish`. `slug()` defaults to `dag-<exposure>-<outcome>` from the first exposure and outcome, else `dag`. For a `using` file, it defaults to the file name. Publishing again under the same slug adds a version."
+      - name: to(destination), visibility(string), private
+        description: As in `fw_publish`. New Cloud DAGs default to `unlisted`.
+      - name: includeprivate
+        description: Confirms publishing a `using` file with `private` in its path.
+      - name: display(settings)
+        description: "What embeds of the DAG show: `legend`, `analysis`, `dagitty`, `code`, `title`, `description`, and `author`. A DAG embeds as its drawing alone by default: its `description`, `analysis`, `dagitty`, and `code` start off. `display(dagitty=on code=on)` adds the DAGitty code and the `fw_dag` command. The reader page on Framework Cloud always shows them."
+      - name: saving(filename [, replace])
+        description: Keeps a copy. A name ending in `.dagitty` saves the DAGitty text. Any other name saves the `framework.artifact/v1` JSON document.
+      - name: nopublish
+        description: Skips publishing. Requires `saving()`. No project is needed.
+    returns: |
+      - `r(url)`, `r(embed_link)`, `r(artifact_url)`, `r(version)`, `r(slug)`, and the other `fw_publish` results, when it publishes
+      - `r(dagitty)`: the DAGitty text
+      - `r(file)`: the `saving()` copy, else empty
+      - `r(nodes)`: the number of variables; missing for a `using` file
+      - `r(edges)`: the number of arrows; missing for a `using` file
+    examples:
+      - title: Smoking, age, and lung cancer
+        code: fw_dag "age -> smoking -> cancer" "age -> cancer", exposure(smoking) outcome(cancer) title("Smoking and lung cancer")
+        runnable: false
+      - title: Labels, a latent variable, and a group of causes
+        code: fw_dag "{age sex} -> smoking -> tar deposits -> cancer" "age -> cancer", exposure(smoking) outcome(cancer) latent("tar deposits") labels(cancer "Lung cancer")
+        runnable: false
+      - title: A DAGitty file
+        code: fw_dag using "models/smoking.dagitty", visibility(unlisted)
+        runnable: false
+      - title: The DAGitty text alone, without publishing
+        code: fw_dag "age -> smoking -> cancer" "age -> cancer", exposure(smoking) outcome(cancer) nopublish saving(smoking.dagitty, replace)
+        runnable: false
+    see_also: [fw_publish, fw_snippet, fw_structure, "guide:publishing"]
+
   - id: fw_structure
     name: fw_structure
     kind: command
