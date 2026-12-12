@@ -714,6 +714,8 @@ t_end `=_rc'
 
 t_begin cloud: a missing project token names the fix
 capture noisily {
+    sysuse auto, clear
+    quietly regress price mpg
     t_write `"`root'/.env"' "FW_CLOUD_URL=http://127.0.0.1:`port'"
     t_log_begin
     capture noisily fw_publish, estimates to(cloud)

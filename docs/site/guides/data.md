@@ -106,6 +106,8 @@ Save the data under another name, or add the unlock option to replace it.
 The new file is then unlocked. Add the lock option to keep it locked.
 ```
 
+When a locked file and the data in memory match their recorded signatures, `fw_save, replace` preserves the original bytes. To change the export options, add `unlock`. An authorized replacement updates records for other names of the same file. Use a direct path without symbolic links or junctions.
+
 Save derived data under another name. To replace locked data on purpose, add `unlock`. The new file is unlocked unless `lock` is also passed. Setting `locked: false` on a catalog entry also unlocks it. `fw_table` does not overwrite locked data either.
 
 ```stata

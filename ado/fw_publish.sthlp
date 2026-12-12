@@ -51,23 +51,32 @@ first page at the top of the folder. Every file is checked by the
 private-path rule below.
 
 {pstd}
+Use a clean source folder. Symbolic links, junctions, repository metadata
+such as {bf:.git}, and common credential files such as {bf:.env} stop
+publication even with {opt includeprivate}. Use a dedicated destination.
+Folder updates preserve files outside the prior manifest and stop on
+conflicts with unmanaged files.
+
+{pstd}
 {cmd:fw_publish, estimates} publishes the current estimation results as a
 model: a coefficient table with standard errors, test statistics, p-values,
 and confidence intervals, plus fit statistics. Framework Cloud and the offline
 reader show it like a model published from R or Python.
 
 {pstd}
-The model also summarizes the variables behind it over the estimation sample
-{cmd:e(sample)}, with labels, factor levels, and base levels, and maps each
-coefficient to its variables. Raw rows are never included. The data the model
-was fit on must be in memory; otherwise the model publishes without them.
+Use {helpb fw_result} with {cmd:model} for local review without delivery.
+Variable summaries contain counts, missing counts, and distinct counts
+over the current values selected by {cmd:e(sample)}. Names, variable labels, fixed-effect factor codes, and category labels remain
+visible. Commands, prior text, sample indicators,
+individual outcomes, predictions, and random effects are omitted. Named stored
+estimates and results without a usable sample omit variable summaries and
+require {opt includeprivate} after review of the source.
 
 {pstd}
 Results from {cmd:bayesmh} and the {cmd:bayes} prefix publish as a Bayesian
 model: posterior means, posterior standard deviations, credible intervals,
 effective sample sizes, and, with several chains in Stata 16 or newer, R-hat.
-Odds and rate ratios summarize the exponentiated draws. A Priors table lists
-the priors. There are no test statistics or p-values.
+Odds and rate ratios summarize the exponentiated draws. Prior expressions are omitted. There are no test statistics or p-values.
 
 
 {title:Destinations}
@@ -167,8 +176,8 @@ A folder destination does not use them.
 {pstd}
 {cmd:regress}, {cmd:logit}, {cmd:logistic}, {cmd:probit}, {cmd:poisson},
 {cmd:nbreg}, {cmd:glm}, {cmd:mixed}, {cmd:stcox}, and {cmd:ivregress} map to
-Framework's model types with the right family, link, and ratio label. Other
-commands with {cmd:e(b)} and {cmd:e(V)} publish a generic coefficient table.
+Framework's model types with the right family, link, and ratio label. See {helpb fw_result} for additional supported estimators.
+Unknown estimators stop before delivery.
 
 {pstd}
 Estimates stay on the model scale. Odds, rate, and hazard ratios are offered

@@ -95,7 +95,7 @@ private and public outputs. Other projects have one tables folder.
 
 {phang}
 {opt na(string)} sets the text for missing numbers in CSV files. {cmd:na("")}
-leaves the cells empty.
+leaves the cells empty. A marker cannot contain commas, quotes, or line breaks.
 
 {phang}
 {opt noreplace} stops with error 602 when the file exists. By default

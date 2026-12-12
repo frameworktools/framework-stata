@@ -49,22 +49,7 @@ program define fw_publish, rclass
     capture noisily {
         * Estimation results become a model.json file first.
         if "`estimates'" != "" {
-            local cmd `"`e(cmd)'"'
-            local dep : word 1 of `e(depvar)'
-            * bayesmh names the outcome e(depvars).
-            if "`dep'" == "" local dep : word 1 of `e(depvars)'
-            * stcox stores e(cmd) cox and e(cmd2) stcox.
-            if "`e(cmd2)'" == "stcox" local cmd stcox
-            if "`cmd'" == "stcox" local dep "_t"
-            * Under the bayes prefix, e(cmd) is the command it ran, such as logit.
-            if "`e(prefix)'" == "bayes" local cmd "bayes-`cmd'"
-            local stem = cond("`dep'" != "", "`cmd'-`dep'", "`cmd'")
-            if "`stem'" == "" local stem model
-            local file `"`scratch'/`stem'.json"'
-            mata: fw_writefile(st_local("file"), fw_model_json(`level'))
-            if !`fw_known' {
-                display as text "Note: Framework has no specific mapping for `cmd'. It published a generic coefficient table."
-            }
+            mata: fw_stage_model(st_local("scratch"), `level')
             if `"`saving'"' != "" {
                 gettoken savepath saveopts : saving, parse(",")
                 local saveopts : subinstr local saveopts "," ""
@@ -107,8 +92,18 @@ program define fw_publish, rclass
             if `"$fw__data_source"' != "" & `"`c(filename)'"' == `"$fw__data_filename"' local datasrc `"$fw__data_source"'
         }
         local include_private = ("`includeprivate'" != "")
+        mata: fw__sources = fw_checked_sources(st_local("file"), `fw_isdir')
         if !`include_private' {
-            mata: fw__flagged = fw_private_flagged(fw_publish_files(st_local("file"), `fw_isdir') \ ///
+            if "`estimates'" != "" {
+                capture quietly count if e(sample)
+                local unknown = _rc != 0
+                if !`unknown' local unknown = (r(N) == 0)
+                if `unknown' | `"`e(_estimates_name)'"' != "" {
+                    display as error "Cannot verify the original source of stored results or results without a sample. Review them, then add includeprivate."
+                    exit 198
+                }
+            }
+            mata: fw__flagged = fw_private_flagged(fw__sources \ ///
                 (st_local("datasrc") != "" ? fw_abs(st_local("datasrc")) : J(0, 1, "")))
             mata: st_local("nflag", strofreal(rows(fw__flagged)))
             if `nflag' {

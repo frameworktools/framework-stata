@@ -58,6 +58,7 @@ void fw_output_target(string scalar kind, string scalar name_in, real scalar isp
     }
     folder = fw_output_dir(kind, ispublic)
     stem = folder + "/" + name
+    fw_check_paths(fw_dirname(stem), 0)
     created = !direxists(fw_dirname(stem))
     fw_mkdirp(fw_dirname(stem))
     if (created) printf("{txt}Created the %s folder %s\n", kind, fw_relpath(fw_dirname(stem), st_global("fw_root")))
@@ -201,7 +202,7 @@ string scalar fw_csv_num(real scalar x, real scalar isfloat, string scalar na)
         s = strtrim(strofreal(x, "%21.15g"))
         if (strtoreal(s) != x) {
             s = strtrim(strofreal(x, "%21.16g"))
-            if (strtoreal(s) != x) s = strtrim(strofreal(x, "%21.17g"))
+            if (strtoreal(s) != x) s = strtrim(strofreal(x, "%25.17g"))
         }
     }
     k = strpos(s, "e")

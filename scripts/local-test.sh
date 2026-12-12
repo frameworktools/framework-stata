@@ -16,5 +16,4 @@ trap 'kill $mock 2>/dev/null; rm -rf "$config"' EXIT
 sleep 1
 rm -f run.log
 "$stata" -b do tests/run.do
-echo "token-leaks: $(grep -c fw_test_user_token run.log || true)"
-grep -E "^(PASS|FAIL|SKIP)|passed:|failed:|skipped:" run.log | grep -v "^PASS"
+sh scripts/check-test-log.sh run.log

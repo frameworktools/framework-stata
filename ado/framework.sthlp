@@ -17,6 +17,7 @@
 {synopt:{helpb fw_save}}save a named dataset and record its integrity{p_end}
 {synopt:{helpb fw_table}}save a table with free-text headers to the tables folder{p_end}
 {synopt:{helpb fw_graph}}export a graph to the figures folder{p_end}
+{synopt:{helpb fw_result}}prepare a local model, numeric result table, or graph{p_end}
 {synopt:{helpb fw_publish}}publish a figure, table, document, or estimation results{p_end}
 {synopt:{helpb fw_snippet}}publish commands and the output they printed{p_end}
 {synopt:{helpb fw_dag}}publish a causal DAG{p_end}

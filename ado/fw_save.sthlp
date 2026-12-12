@@ -54,7 +54,10 @@ catalog entry unlocks it.
 The same data means the same {cmd:datasignature} as the dataset's integrity
 record, with the file still matching the record's SHA-256. A {cmd:.dta} file
 stores its save time, so the file bytes cannot tell. Without a record or a
-SHA-256 tool, a locked catalog entry needs {opt unlock}.
+SHA-256 tool, a locked file needs {opt unlock}. When both checks match,
+{opt replace} keeps the original bytes. Changing export options requires
+{opt unlock}. A replacement updates records for other names of the file.
+Use direct paths without symbolic links or junctions.
 
 {pstd}
 {cmd:fw_save} also stops for a file outside the project folder, such as one in

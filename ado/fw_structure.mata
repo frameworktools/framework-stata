@@ -316,21 +316,26 @@ real scalar fw__tr_git_dirs(string scalar proot, string colvector dirs, string s
 
 // Symbolic links under the tree root, relative to it, in the external
 // fw__tr_links. They publish as files and are never followed. Windows
-// skips the search.
+// rejects trees containing reparse points.
 void fw__tr_find_links(string scalar treeroot)
 {
     external transmorphic scalar fw__tr_links
     fw__tr_links = asarray_create()
-    if (fw_windows()) return
+    if (fw_windows()) {
+        fw_check_paths(treeroot, 1)
+        return
+    }
     d = fw_scratch()
     rc = fw_run("cd " + fw_shq(treeroot) + " && find . -name .git -prune -o -type l -print0", d, 300)
-    if (!rc) {
-        f = fw__tr_split0(fw_run_out(d))
-        for (i = 1; i <= rows(f); i++) {
-            p = f[i]
-            if (fw_startswith(p, "./")) p = substr(p, 3, .)
-            if (p != "") asarray(fw__tr_links, p, 1)
-        }
+    if (rc) {
+        fw_scratch_done(d)
+        fw_error("Could not check the tree for symbolic links.", 198)
+    }
+    f = fw__tr_split0(fw_run_out(d))
+    for (i = 1; i <= rows(f); i++) {
+        p = f[i]
+        if (fw_startswith(p, "./")) p = substr(p, 3, .)
+        if (p != "") asarray(fw__tr_links, p, 1)
     }
     fw_scratch_done(d)
 }
@@ -526,6 +531,7 @@ void fw_tree_build(string scalar paths_in, real scalar depth, string scalar excl
     external real scalar fw__tr_depth, fw__tr_hide
     S = fw_S()
     proot = fw_norm(asarray(S, "__root"))
+    fw_check_paths(proot, 0)
     fw__tr_kids = asarray_create()
     fw__tr_ign = asarray_create()
     fw__tr_depth = (depth >= . ? . : depth)
@@ -546,6 +552,7 @@ void fw_tree_build(string scalar paths_in, real scalar depth, string scalar excl
     rels = J(1, 0, "")
     for (i = 1; i <= cols(t); i++) {
         a = fw_abs(t[i], proot)
+        fw_check_paths(a, 0)
         if (!direxists(a)) fw_error("fw_structure: " + t[i] + " is not a folder in the project.", 601)
         if (a != proot & !fw_startswith(a, proot + "/")) fw_error("fw_structure: " + t[i] + " is outside the project root, " + proot + ".", 198)
         r = (a == proot ? "" : substr(a, strlen(proot) + 2, .))

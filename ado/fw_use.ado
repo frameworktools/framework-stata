@@ -99,7 +99,7 @@ program define fw_use, rclass
         }
     }
     * Record the first read, and later reads of unlocked data, as R and Python do.
-    else if "`fw_record'" != "" & "`check'" != "off" & !(`fw_locked' & ("`fw_changed'" == "1" | "`fw_sigchanged'" == "1")) {
+    else if "`fw_record'" != "" & "`check'" != "off" & !(`fw_locked' & "`fw_recorded'" == "1") {
         mata: fw_integrity_record(st_local("fw_root"), st_local("fw_record"), st_local("fw_path"), st_local("fw_sha"), st_local("sig"), `fw_locked')
     }
     * The file the data in memory came from, for fw_publish, estimates.

@@ -44,6 +44,9 @@ f ado/fw_publish.ado
 f ado/fw_publish.mata
 f ado/fw_publish.sthlp
 f ado/fw_reader_html.ihlp
+f ado/fw_result.ado
+f ado/fw_result.mata
+f ado/fw_result.sthlp
 f ado/fw_save.ado
 f ado/fw_save.sthlp
 f ado/fw_scaffold.ado
