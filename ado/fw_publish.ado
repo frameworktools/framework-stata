@@ -49,22 +49,7 @@ program define fw_publish, rclass
     capture noisily {
         * Estimation results become a model.json file first.
         if "`estimates'" != "" {
-            local cmd `"`e(cmd)'"'
-            local dep : word 1 of `e(depvar)'
-            * bayesmh names the outcome e(depvars).
-            if "`dep'" == "" local dep : word 1 of `e(depvars)'
-            * stcox stores e(cmd) cox and e(cmd2) stcox.
-            if "`e(cmd2)'" == "stcox" local cmd stcox
-            if "`cmd'" == "stcox" local dep "_t"
-            * Under the bayes prefix, e(cmd) is the command it ran, such as logit.
-            if "`e(prefix)'" == "bayes" local cmd "bayes-`cmd'"
-            local stem = cond("`dep'" != "", "`cmd'-`dep'", "`cmd'")
-            if "`stem'" == "" local stem model
-            local file `"`scratch'/`stem'.json"'
-            mata: fw_writefile(st_local("file"), fw_model_json(`level'))
-            if !`fw_known' {
-                display as text "Note: Framework has no specific mapping for `cmd'. It published a generic coefficient table."
-            }
+            mata: fw_stage_model(st_local("scratch"), `level')
             if `"`saving'"' != "" {
                 gettoken savepath saveopts : saving, parse(",")
                 local saveopts : subinstr local saveopts "," ""

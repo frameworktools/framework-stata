@@ -6,6 +6,58 @@ section: features
 position: 4
 ---
 
+## Local result files
+
+`fw_result` needs no project. Choose a private directory and inspect the resulting file. Run the requested export immediately after a successful analysis. Stata reuses `r()`, so the field checks cannot prove which command produced every scalar. Use `replace` only to overwrite an intended result. The returned `r(path)` is the local filename.
+
+```stata
+sysuse cancer, clear
+stset studytime, failure(died)
+fw_result km, times(0 6 12 18) by(drug) saving(curve.csv)
+sts test drug
+fw_result test, saving(logrank.csv)
+stcox i.drug age
+fw_result model, saving(cox.json)
+estat phtest
+fw_result test, saving(ph.csv)
+```
+
+Omit `times()` to keep each distinct observed exit time within each stratum, including censoring times. Tied times share a row. An explicit `times()` selects the requested points instead. The risk set includes everyone still under observation immediately before each reporting time. The survival estimate accounts for failures at that time. Beyond follow-up the count is zero and survival is blank. `by()` keeps the original string or numeric code with its value label where available. Singletons and small cells remain in the file. This adapter requires unweighted single-record data, entry at zero, and no `id()`.
+
+| After | `fw_result` kind | Local CSV content |
+|---|---|---|
+| `test`, `lrtest`, `sts test`, global `estat phtest` | `test` | F or chi-squared, degrees of freedom, and p |
+| `ttest` | `ttest` | t, df, SE, and two-sided p |
+| Plain `lincom` | `lincom` | Estimate, SE, Wald statistic, p, and interval on the coefficient scale |
+| `margins, dydx(...)` | `margins` | Named average effects in output order, with SE, statistic, p, and confidence limits. Excludes subgroups and at(). |
+| `estimates stats fit1 fit2` | `compare` | Model names, N, null and fitted log likelihood, df, AIC, and BIC |
+| `roctab` | `roc` | N, area, SE, and confidence limits |
+| `estat classification` | `classification` | Accuracy, sensitivity, specificity, and predictive values as percentages |
+| Two numeric columns | `errors` with `pair(observed predicted)` | N, MAE, and RMSE over all complete pairs. Select the evaluation set first. |
+| `pca` | `pca` | Eigenvalues and variance shares, without loadings or scores |
+| `wntestq` | `portmanteau` | Q, df, and p |
+
+CSV exports preserve the names of models, effects, and principal components from Stata's results. Comparisons require compatible samples and likelihoods.
+
+```stata
+sysuse auto, clear
+regress price mpg
+estimates store baseline
+regress price mpg weight
+estimates store adjusted
+estimates stats baseline adjusted
+fw_result compare, saving(compare.csv)
+scatter price mpg, name(a)
+histogram weight, name(b)
+fw_result graph, graphs(a b) cols(2) saving(panel.svg)
+```
+
+One or more named graphs render as a single SVG, PDF, or PNG where the installed translators support it. In Stata 14 batch mode use SVG or PDF. Points, titles, labels, censor marks, and axis values are visible. No editable graph archive is included. Explicit `fw_table` data and matrix exports share the selected cells. A prepared file does not inherit the source path's privacy check.
+
+### Boundaries
+
+Generalized mixed models support Bernoulli, binomial, Poisson, and Gaussian families. Variance and covariance terms keep their Stata names. Parametric survival supports exponential, Weibull, Gompertz, lognormal, loglogistic, and generalized gamma fits on the scale Stata reports. VAR uses Stata's per-observation information criteria. Bayesian exports require a recognized likelihood and nonindexed parameters. Arbitrary learner objects, individual forecasts, subject effects, draw arrays, preprocessing pipelines, and custom result matrices have no automatic adapter. Review names, factor codes, rare groups, and coefficient values before sharing any result. These reductions do not guarantee anonymity.
+
 ## Model serialization
 
 `fw_publish, estimates` serializes Stata's active estimation results into the shared `model.json` representation used by R and Python. Framework Cloud and the offline reader display coefficients, forest plots, and fit statistics identically across languages.
@@ -32,18 +84,24 @@ Stata retains the sample mask but does not freeze the data at estimation time. V
 | `glm` | glm, family and link from Stata | by link | deviance, dispersion |
 | `mixed` | mixed | | random effects, group counts, REML |
 | `stcox` | survival | hazard ratio | event count |
-| `ivregress` | linear | | estimator, instrument list |
+| `ivregress` | linear | | estimator and instruments |
+| `streg`, `stcrreg` | survival | hazard, time, or subhazard ratio | event counts, distribution, and scale where available |
+| `xtreg`, `xtgee` | panel linear or GLM | by link | groups, panel R², or working correlation |
+| `meglm` and wrappers | mixed | by link | fixed effects, group counts, named variance components |
+| `qreg`, `rreg`, `tobit` | quantile, robust, or censored regression | | quantile or scale where available |
+| `ologit`, `oprobit`, `mlogit` | ordinal or multinomial | | thresholds or equation-specific effects |
+| `arima`, `var` | time series | | lag order and fit statistics |
 
 Every model records the observation count (`e(N)`) alongside AIC and BIC whenever Stata reports a log likelihood.
 
-Other estimation commands that populate `e(b)` and `e(V)` publish a generic coefficient table, and `fw_publish` prints a notice when using the generic fallback.
+Unsupported estimators stop locally. The exporter uses an explicit list of native estimators. It never treats an arbitrary `e(b)` as a model. Fixed-effect terms retain variable names and numeric factor codes. Profiles include variable labels, category labels, reference levels where available, and aggregate counts. Random-effect groups retain names and counts. Subject records, prior expressions, command lines, paths, individual effects, predictions, residual vectors, training rows, and simulation draws are omitted. For stored estimates or unavailable samples, variable profiles are omitted and delivery requires `includeprivate`.
 
 ## Coefficient table rules
 
 - Estimates are stored on the linear predictor scale (for example, `logistic` stores log odds while the reader provides an odds-ratio toggle).
 - `_cons` is normalized to `(Intercept)`.
 - Base and omitted factor levels are excluded.
-- Multi-equation estimators prefix term names with their equation name.
+- VAR terms include the equation. Multinomial terms retain the equation names Stata stores on the coefficient vector.
 - Estimators with residual degrees of freedom compute *t* statistics; others compute *z* statistics.
 
 ## Ancillary parameters and confidence levels

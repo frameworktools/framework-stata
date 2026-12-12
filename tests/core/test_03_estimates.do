@@ -243,7 +243,7 @@ capture noisily {
 }
 t_end `=_rc'
 
-t_begin estimates: ivregress records instruments
+t_begin estimates: ivregress records instrument metadata
 capture noisily {
     sysuse auto, clear
     ivregress 2sls price weight (mpg = length turn)
@@ -261,13 +261,15 @@ capture noisily {
 }
 t_end `=_rc'
 
-t_begin estimates: other commands publish a generic coefficient table
+t_begin estimates: quantile regression records the quantile
 capture noisily {
     sysuse auto, clear
     qreg price mpg
     t_model
     t_get model.type
     t_eq "`r(v)'" "other"
+    t_metric quantile
+    assert real("`r(v)'") == .5
     t_get tables.0.row_count
     t_eq "`r(v)'" "2"
 }
@@ -367,58 +369,22 @@ capture noisily {
     t_eq "`r(v)'" "response"
     t_get variables.0.type
     t_eq "`r(v)'" "number"
-    t_get variables.0.label
-    t_eq "`r(v)'" "Price"
-    * Summaries cover e(sample): rep78 drops 5 cars.
-    quietly summarize price if e(sample), detail
-    local mean = r(mean)
-    local sd = r(sd)
-    local min = r(min)
-    local max = r(max)
     t_get variables.0.summary.count
     t_eq "`r(v)'" "69"
     t_get variables.0.summary.missing
     t_eq "`r(v)'" "0"
-    t_get variables.0.summary.mean
-    assert reldif(real("`r(v)'"), `mean') < 1e-12
-    t_get variables.0.summary.sd
-    assert reldif(real("`r(v)'"), `sd') < 1e-12
-    t_get variables.0.summary.min
-    t_eq "`r(v)'" "`min'"
-    t_get variables.0.summary.max
-    t_eq "`r(v)'" "`max'"
-    t_get variables.1.name
-    t_eq "`r(v)'" "mpg"
-    t_get variables.1.role
-    t_eq "`r(v)'" "predictor"
-    t_get variables.1.summary.median
-    t_eq "`r(v)'" "20"
-    * foreign: value labels as levels, the base level as reference.
-    t_get variables.2.name
-    t_eq "`r(v)'" "foreign"
     t_get variables.2.type
     t_eq "`r(v)'" "categorical"
+    t_get variables.0.label
+    t_eq "`r(v)'" "Price"
     t_get variables.2.levels.0
     t_eq "`r(v)'" "Domestic"
-    t_get variables.2.levels.1
-    t_eq "`r(v)'" "Foreign"
-    t_get variables.2.reference
-    t_eq "`r(v)'" "Domestic"
-    t_get variables.2.summary.mean
-    t_eq "`r(v)'" ""
-    quietly count if e(sample) & foreign == 0
-    local ndom = r(N)
-    t_get variables.2.summary.top.0.value
-    t_eq "`r(v)'" "Domestic"
-    t_get variables.2.summary.top.0.count
-    t_eq "`r(v)'" "`ndom'"
-    * rep78 has no value label: levels are the numbers.
-    t_get variables.3.name
-    t_eq "`r(v)'" "rep78"
-    t_get variables.3.levels.#
-    t_eq "`r(v)'" "5"
     t_get variables.3.reference
     t_eq "`r(v)'" "1"
+    foreach key in 0.summary.min 0.summary.max 1.summary.median 2.summary.top.0.value {
+        t_get variables.`key'
+        t_eq "`r(v)'" ""
+    }
     * Terms match the coefficient table; _cons has none.
     t_get terms.#
     t_eq "`r(v)'" "7"
@@ -454,7 +420,12 @@ t_end `=_rc'
 
 t_begin estimates: variables for mixed groups, weights, offsets, and lags
 capture noisily {
-    webuse pig, clear
+    clear
+    set obs 240
+    set seed 174521
+    generate id = ceil(_n/5)
+    generate week = mod(_n,5)
+    generate weight = week + sin(id) + rnormal()
     mixed weight week || id:
     t_model
     t_get variables.2.name
@@ -627,15 +598,9 @@ capture noisily {
     assert abs(`or' - exp(Mn[1, 1])) > 1e-9
     t_cell 0 2 ratio_estimate
     t_eq "`r(v)'" ""
-    * Priors, as typed.
     t_get tables.1.role
-    t_eq "`r(v)'" "priors"
-    t_get tables.1.rows.0.0
-    t_eq "`r(v)'" "{foreign:mpg weight _cons}"
-    t_get tables.1.rows.0.1
-    t_eq "`r(v)'" "normal(0, 100)"
-    t_get tables.1.rows.0.2
-    t_eq "`r(v)'" "user"
+    t_eq "`r(v)'" ""
+    mata: assert(!strpos(s, "normal(0, 100)") & !strpos(s, "cmdline"))
     t_metric confidence_level
     assert reldif(real("`r(v)'"), 0.95) < 1e-12
     t_metric interval_method
@@ -653,7 +618,7 @@ capture noisily {
     t_metric efficiency_min
     assert reldif(real("`r(v)'"), e(eff_min)) < 1e-12
     t_metric command
-    assert strpos(`"`r(v)'"', "bayesmh foreign mpg weight") == 1
+    t_eq "`r(v)'" ""
     t_metric aic
     t_eq "`r(v)'" ""
     * Variables and terms, as for frequentist models.
@@ -696,13 +661,7 @@ capture noisily {
     t_get tables.1.rows.0.0
     t_eq "`r(v)'" "var"
     t_get tables.2.row_count
-    t_eq "`r(v)'" "2"
-    t_get tables.2.rows.0.0
-    t_eq "`r(v)'" "{price:mpg 1.foreign _cons}"
-    t_get tables.2.rows.1.0
-    t_eq "`r(v)'" "{var}"
-    t_get tables.2.rows.1.1
-    t_eq "`r(v)'" "igamma(.01, .01)"
+    t_eq "`r(v)'" ""
     t_get terms.1.parts.0.level
     t_eq "`r(v)'" "Foreign"
     t_get variables.2.reference
@@ -757,18 +716,6 @@ capture noisily {
 }
 t_end `=_rc'
 
-t_begin estimates: prior() options parse from the command line
-capture noisily {
-    mata: P = fw__prior_options("y x, likelihood(logit) prior({y:x z}, normal(0, 100)) noprior(1) prior({var} {s}, igamma(0.01, 0.01)) prior({y:_cons}, flat)")
-    mata: assert(rows(P) == 3)
-    mata: assert(P[1, 1] == "{y:x z}" & P[1, 2] == "normal(0, 100)")
-    mata: assert(P[2, 2] == "igamma(0.01, 0.01)" & P[3, 2] == "flat")
-    mata: assert(fw__prior_covers("{y:x z}", "y:z") & !fw__prior_covers("{y:x z}", "y:_cons"))
-    mata: assert(fw__prior_covers("{y:}", "y:_cons") & fw__prior_covers("{var} {s}", "s") & !fw__prior_covers("{y:}", "var"))
-    mata: assert(fw__prior_params(("y:x", "y:0b.f", "y:1.f", "y:_cons", "var")) == "{y:x 1.f _cons} {var}")
-}
-t_end `=_rc'
-
 if c(stata_version) >= 15 {
     t_begin estimates: the bayes prefix names the model from the command it ran
     capture noisily {
@@ -789,9 +736,7 @@ if c(stata_version) >= 15 {
         t_cell 0 0 ratio_estimate
         assert real("`r(v)'") > 0
         t_get tables.1.role
-        t_eq "`r(v)'" "priors"
-        t_get tables.1.rows.0.2
-        t_eq "`r(v)'" "default"
+        t_eq "`r(v)'" ""
     }
     t_end `=_rc'
 }

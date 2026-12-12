@@ -11,6 +11,7 @@ Framework gives a research project a standard directory layout, records dataset 
 | `fw_use` | Load a named dataset and verify its integrity |
 | `fw_save` | Save a named dataset and record its integrity |
 | `fw_table` | Save data in memory or a matrix as a table |
+| `fw_result` | Prepare a model, result table, or graph locally for review |
 | `fw_graph` | Export a graph to the figures folder |
 | `fw_publish` | Publish a figure, table, document, or estimation results |
 | `fw_snippet` | Publish commands and the output they printed |
@@ -141,6 +142,27 @@ fw_graph price-mpg, format(png pdf)
 
 `fw_table` and `fw_graph` match `save_table()` and `save_figure()` in R and Python. They write to the project's tables and figures directories, create nested subdirectories automatically, and record each output file with its SHA-256 checksum in `.framework/stata-results.tsv`. Table headers use variable labels or explicit `headers()` strings. `fw_table` also exports Stata matrices. In privacy-sensitive projects, both commands write to private output directories unless `public` is specified.
 
+## Local results
+
+`fw_result` writes one file without a project, destination, or network call. Choose a private output location. Use `help fw_result` for all options. Run a returned-result export immediately after its source command because other commands replace `r()`.
+
+```stata
+sysuse auto, clear
+regress price mpg, vce(robust)
+fw_result model, saving(price.json)
+test mpg
+fw_result test, saving(wald.csv)
+roctab foreign mpg
+fw_result roc, saving(auc.csv)
+scatter price mpg, name(prices)
+histogram mpg, name(mileage)
+fw_result graph, graphs(prices mileage) cols(2) saving(panel.svg)
+```
+
+`fw_result model` uses the same model JSON as `fw_publish, estimates`. CSV summaries include `test`, `ttest`, `lincom`, `margins` for average derivatives, `compare` after `estimates stats`, `roc`, `classification`, `errors` for MAE and RMSE, `pca`, `portmanteau`, and `km`. For example, after `stset` use `fw_result km, times(0 6 12 18) by(drug) saving(curve.csv)`. Omit `times()` for all original Kaplan–Meier steps, including singleton strata.
+
+Review the content before sharing. The local file has its own path and does not inherit the source dataset's private-path check. Small strata, coefficients, names, fixed-effect codes, and plotted points can disclose sensitive facts. Dataset and matrix sharing stays explicit through `fw_table`. See [coverage and limits](docs/site/guides/estimates.md).
+
 ## Publishing
 
 ```stata
@@ -190,13 +212,17 @@ Files whose resolved path contains `private` require confirmation. Interactive S
 | `glm` | glm, family and link from Stata | by link | deviance, dispersion |
 | `mixed` | mixed | | random effects, groups, REML |
 | `stcox` | survival | hazard ratio | events |
-| `ivregress` | linear | | estimator, instruments |
+| `ivregress` | linear | | estimator and instruments |
+| `streg`, `stcrreg` | survival | hazard, time, or subhazard ratio | event counts, distribution, and scale where available |
+| `xtreg`, `xtgee` | panel linear or GLM | by link | groups, panel R², or working correlation |
+| `meglm` and wrappers | mixed | by link | fixed effects, group counts, named variance components |
+| `qreg`, `rreg`, `tobit` | quantile, robust, or censored regression | | quantile or scale where available |
+| `ologit`, `oprobit`, `mlogit` | ordinal or multinomial | | thresholds or equation-specific effects |
+| `arima`, `var` | time series | | lag order and fit statistics |
 
-Other estimation commands exposing `e(b)` and `e(V)` publish a generic coefficient table. Estimates remain on the linear predictor scale, `_cons` maps to `(Intercept)`, and base or omitted factor levels are excluded. `mixed` supports independent, identity, exchangeable, and unstructured covariance structures.
+Unsupported estimators stop locally. The exporter uses an explicit list of native estimators. It never treats an arbitrary `e(b)` as a model. Fixed-effect terms retain variable names and numeric factor codes. Profiles include variable labels, category labels, reference levels where available, and aggregate counts. Random-effect groups retain names and counts. Subject records, prior expressions, command lines, paths, individual effects, predictions, residual vectors, training rows, and simulation draws are omitted. For stored estimates or unavailable samples, variable profiles are omitted and delivery requires `includeprivate`.
 
-The model also lists its variables, summarized over the estimation sample `e(sample)`: the response, predictors, `mixed` and `me` grouping variables, weights, and offsets. Each entry has the variable label, a type, value-labeled levels and the base level for factor variables, and counts, means, quantiles, or the most common values. A `terms` list maps each coefficient, such as `1.foreign#c.mpg`, to its variables and levels. Framework Cloud shows these as tips on the coefficient terms. Raw rows are never included. Stata retains the sample mask but does not freeze the data at estimation time. Variable summaries use current values in `e(sample)`. Publish immediately after fitting to keep the summaries aligned with the coefficients. For named stored estimates or results without a usable sample, Framework omits summaries and requires `includeprivate` after you review the original data source.
-
-Bayesian results from `bayesmh` and the `bayes` prefix (Stata 15 and newer) publish with `model.inference` set to `bayesian`. The coefficient table holds the posterior mean, posterior SD, and the credible interval at the level the model was fit with (`clevel()`, equal-tailed or HPD), plus the effective sample size. With two or more chains (Stata 16 and newer), it adds R-hat from `bayesstats grubin`. Odds and rate ratios summarize the exponentiated draws through `bayesstats summary`, never the exponent of the posterior mean. Scalar parameters such as `{var}` go in a Parameters table, and the priors go in a Priors table. Metrics include chains, draws, burn-in, the sampler, the acceptance rate, efficiency, and DIC. There are no test statistics or p-values. The simulation results must still be available, as for `bayesstats`.
+Bayesian results from `bayesmh` and the `bayes` prefix (Stata 15 and newer) publish with `model.inference` set to `bayesian`. The coefficient table holds the posterior mean, posterior SD, and the credible interval at the level the model was fit with (`clevel()`, equal-tailed or HPD), plus the effective sample size. With two or more chains (Stata 16 and newer), it adds R-hat from `bayesstats grubin`. Odds and rate ratios summarize the exponentiated draws through `bayesstats summary`, never the exponent of the posterior mean. Scalar parameters such as `{var}` go in a Parameters table. Metrics include chains, draws, burn-in, the sampler, the acceptance rate, efficiency, and DIC. There are no test statistics or p-values. The simulation results must still be available, as for `bayesstats`.
 
 ### Code snippets
 
@@ -314,6 +340,8 @@ GitHub Pages and S3 publishing require an external backend.
 - **Backend selection.** The default `auto` mode uses native Stata for folder and Cloud targets, then tries `fw` and `framework-py` for GitHub Pages and S3. Pin a backend persistently with `fw_set backend core`, `cli`, or `python`, or per session with `global FW_BACKEND cli`. If a pinned backend is unavailable, Stata stops with setup instructions rather than falling back.
 
 ## Tests
+
+Run `stata -b do tests/results.do` for local result and disclosure checks without publishing. Set `FW_TEST_NETINSTALL=1` to test an isolated installation from this checkout. The full suite below also exercises publishing.
 
 ```sh
 stata -b do tests/run.do

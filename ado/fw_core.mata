@@ -375,7 +375,7 @@ string scalar fw_json_num(real scalar x)
 {
     if (missing(x)) return("null")
     if (x == floor(x) & abs(x) < 1e15) return(strtrim(sprintf("%18.0f", x)))
-    s = strtrim(strofreal(x, "%21.17g"))
+    s = strtrim(strofreal(x, "%25.17g"))
     if (fw_startswith(s, ".")) s = "0" + s
     if (fw_startswith(s, "-.")) s = "-0" + substr(s, 2, .)
     return(s)

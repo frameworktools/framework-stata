@@ -17,7 +17,7 @@ These features run directly in Stata and Mata without Python or `fw`:
 - Table and figure export (`fw_table` and `fw_graph`) with automatic output checksum tracking and sensitive-project directory routing.
 - Folder bundle publishing (`framework.bundle/v1`) with version history and the offline HTML reader.
 - Framework Cloud file, bundle, and model publishing via `curl`.
-- Structured estimation artifacts for `regress`, `logit`, `logistic`, `probit`, `poisson`, `nbreg`, `glm`, `mixed`, `stcox`, and `ivregress`, plus generic coefficient tables for other `e(b)`/`e(V)` estimators.
+- Structured estimation artifacts for `regress`, `logit`, `logistic`, `probit`, `poisson`, `nbreg`, `glm`, `mixed`, `stcox`, and `ivregress`, plus the specialized fits and local `fw_result` summaries in [Estimation results](guide:estimates).
 - Browser-based device login to Framework Cloud with system keyring storage.
 
 ## Backend-assisted capabilities
@@ -34,7 +34,7 @@ Both drivers require either `fw` or `framework-py`. See [Backends](guide:backend
 - **R expressions.** Settings beginning with `!expr` evaluate to empty strings in Stata.
 - **Tabular file formats.** Native dataset commands read and write `.dta`, `.csv`, `.tsv`, `.xlsx`, and `.xls` only.
 - **Project token provisioning.** `fw_login` authenticates the workstation; Cloud publishing still reads `FW_PROJECT_TOKEN` from `.env`.
-- **Other estimators.** Commands outside the nine dedicated model mappers publish generic coefficient tables.
+- **Other estimators.** Unknown estimators stop locally. Prepare a reviewed aggregate table explicitly.
 
 ## Test coverage notes
 

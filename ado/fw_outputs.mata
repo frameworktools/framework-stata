@@ -202,7 +202,7 @@ string scalar fw_csv_num(real scalar x, real scalar isfloat, string scalar na)
         s = strtrim(strofreal(x, "%21.15g"))
         if (strtoreal(s) != x) {
             s = strtrim(strofreal(x, "%21.16g"))
-            if (strtoreal(s) != x) s = strtrim(strofreal(x, "%21.17g"))
+            if (strtoreal(s) != x) s = strtrim(strofreal(x, "%25.17g"))
         }
     }
     k = strpos(s, "e")

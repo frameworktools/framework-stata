@@ -93,7 +93,7 @@ string scalar fw__family(string scalar f_in)
     if (strpos(f, "neg") & strpos(f, "binomial")) return("negative binomial")
     if (f == "gamma") return("gamma")
     if (f == "inverse gaussian") return("inverse gaussian")
-    return(f)
+    return("")
 }
 
 string scalar fw__link(string scalar l_in)
@@ -108,7 +108,7 @@ string scalar fw__link(string scalar l_in)
     if (l == "power(-1)" | l == "reciprocal") return("inverse")
     if (l == "power(-2)") return("1/mu^2")
     if (l == "odds power") return("odds power")
-    return(l)
+    return("")
 }
 
 string scalar fw__exponentiate(string scalar family, string scalar link)
@@ -123,12 +123,25 @@ string scalar fw_model_json(real scalar level)
 {
     cmd = fw_es("cmd")
     if (cmd == "") fw_error("No estimation results found. Run an estimation command, such as regress, first.", 301)
+    // An arbitrary e(b) can be a vector of predictions or subject effects.
+    // Never fall back to serializing a matrix from an unknown estimator.
+    cmd2 = fw_es("cmd2")
+    parametric = (cmd2 == "streg" & anyof(tokens("weibull ereg exponential gompertz lnormal llogistic gamma lognormal loglogistic"),cmd))
+    if (!parametric & !anyof(tokens("regress logit logistic probit poisson nbreg glm mixed cox stcox ivregress tobit qreg rreg ologit oprobit mlogit stcrreg xtreg xtgee arima var meglm melogit meprobit mepoisson bayesmh"),cmd)) {
+        fw_error("Unsupported estimation results. Use fw_result with a supported summary or prepare a reviewed aggregate table.", 198)
+    }
+    if (!anyof(("", "bayes", "svy", "bootstrap", "jackknife"),fw_es("prefix"))) fw_error("Unsupported estimation prefix. Prepare an aggregate table.",198)
     if (fw__is_bayes()) return(fw__bayes_json(level))
+    multilevel = anyof(("meglm","melogit","meprobit","mepoisson"), cmd)
+    if (multilevel & !anyof(("bernoulli","binomial","poisson","gaussian"),strlower(fw_es("family")))) {
+        fw_error("Unsupported mixed-model family. Prepare a reviewed aggregate table.",198)
+    }
     b = st_matrix("e(b)")
     V = st_matrix("e(V)")
     if (cols(b) == 0 | rows(V) == 0) fw_error(cmd + " left no coefficient vector e(b) and variance matrix e(V) to publish.", 301)
     cs = st_matrixcolstripe("e(b)")
     k = cols(b)
+    if (rows(V) != k | cols(V) != k) fw_error("Coefficient and covariance dimensions disagree.",498)
     se = sqrt(diagonal(V))'
     df_r = fw_e("df_r")
     tdist = (df_r < . & df_r > 0)
@@ -152,8 +165,8 @@ string scalar fw_model_json(real scalar level)
     M = J(1, 0, "")
     tables = J(1, 0, "")
     title = "Coefficients"
-    known = 1
 
+    if (cmd == "mlogit") main = ""
     if (cmd == "regress") {
         type = "linear"; family = "gaussian"; link = "identity"
     }
@@ -185,7 +198,68 @@ string scalar fw_model_json(real scalar level)
     else if (cmd == "ivregress") {
         type = "linear"; family = "gaussian"; link = "identity"
     }
-    else known = 0
+    else if (parametric | cmd == "stcrreg") {
+        type = "survival"; response = "_t"
+        if (parametric) {
+            fw__addstr(M, "distribution", cmd == "ereg" ? "exponential" : (cmd == "gamma" ? "ggamma" : cmd))
+            if (!anyof(("hazard","time"),fw_es("frm2"))) fw_error("Unknown streg scale. Check the parameterization.",198)
+            fw__addstr(M, "scale", fw_es("frm2"))
+        }
+        fw__addnum(M, "n_events", fw_e("N_fail"))
+        fw__addnum(M, "n_subjects", fw_e("N_sub"))
+        fw__addnum(M, "competing_events", fw_e("N_compete"))
+    }
+    else if (multilevel | cmd == "xtgee") {
+        type = multilevel ? "mixed" : "glm"
+        family = fw__family(fw_es("family"))
+        link = fw__link(fw_es("link"))
+        if (multilevel) {
+            title = "Fixed effects"
+            ng = st_matrix("e(N_g)")
+            groups = tokens(fw_es("ivars"))
+            if (cols(ng)!=cols(groups)) fw_error("Cannot match group counts to the mixed-model levels.",198)
+            for (i=1; i<=cols(ng); i++) fw__addnum(M, "n_groups." + groups[i], ng[i])
+        }
+        else {
+            fw__addnum(M,"n_groups",fw_e("N_g"))
+            corr = fw_es("corr")
+            if (anyof(tokens("independent exchangeable stationary nonstationary unstructured ar"),corr)) fw__addstr(M,"working_correlation",corr)
+        }
+    }
+    else if (cmd == "xtreg") {
+        type = "linear"; family = "gaussian"; link = "identity"
+        method = fw_es("model")
+        if (!anyof(tokens("fe re be mle pa"),method)) fw_error("Unsupported xtreg estimator. Prepare an aggregate table.",198)
+        fw__addstr(M,"estimator",method)
+        fw__addnum(M,"n_groups",fw_e("N_g"))
+        fw__addnum(M,"within_r2",fw_e("r2_w"))
+        fw__addnum(M,"between_r2",fw_e("r2_b"))
+        fw__addnum(M,"overall_r2",fw_e("r2_o"))
+        fw__addnum(M,"rho",fw_e("rho"))
+    }
+    else if (cmd == "qreg") fw__addnum(M,"quantile",fw_e("q"))
+    else if (cmd == "rreg") {
+        type = "linear"; family = "gaussian"; link = "identity"
+    }
+    else if (cmd == "ologit" | cmd == "oprobit") {
+        type = "ordinal"; link = (cmd == "ologit" ? "logit" : "probit")
+    }
+    else if (cmd == "mlogit") type = "multinomial"
+    else if (cmd == "var") {
+        // VAR reports per-observation information criteria. Keep those scales.
+        response = ""
+        main = ""
+        fw__addnum(M,"max_lag",fw_e("mlag"))
+        fw__addnum(M,"aic",fw_e("aic"))
+        fw__addnum(M,"bic",fw_e("sbic"))
+        fw__addnum(M,"hqic",fw_e("hqic"))
+    }
+    else if (cmd == "arima") {
+        fw__addnum(M,"max_ar_lag",fw_e("ar_max"))
+        fw__addnum(M,"max_ma_lag",fw_e("ma_max"))
+        fw__addnum(M,"gaps",fw_e("N_gaps"))
+        fw__addnum(M,"sigma",fw_e("sigma"))
+    }
 
     // Coefficient rows. Ancillary parameters, such as tobit's variance or
     // ologit's cutpoints, go in their own table. nbreg's lnalpha and lndelta
@@ -200,10 +274,17 @@ string scalar fw_model_json(real scalar level)
         if (fw__is_re_param(eq, nm)) continue
         if (cmd == "nbreg" & anyof(("lnalpha", "lndelta"), eq == "/" ? nm : eq)) continue
         if (cmd == "mixed" & eq != main) continue
+        if (multilevel & eq != main) {
+            key = (eq == "/" ? nm : eq)
+            if (!regexm(key, "^(var|cov)[(]")) fw_error("Unsupported mixed-model parameter structure.",198)
+            ancj = ancj, fw__anc_row("/" + key,b[j],se[j],crit)
+            continue
+        }
+        if (cmd == "arima" & (eq == "sigma" | (eq == "/" & nm == "sigma"))) continue
         // Free parameters: the "/" equation, an equation such as var(e.y)
         // with only _cons (tobit in Stata 15 and newer), and tobit's sigma
         // equation in Stata 14.
-        freeq = (nm == "_cons" & (regexm(eq, "^(var|cov|sd|corr)[(]") | (cmd == "tobit" & eq == "sigma")))
+        freeq = (nm == "_cons" & (regexm(eq, "^(var|cov|sd|corr)[(]") | (cmd == "tobit" & eq == "sigma") | regexm(eq,"^cut[0-9]+$") | (parametric & eq != main)))
         if (eq == "/" | freeq) {
             ancj = ancj, fw__anc_row(eq == "/" ? "/" + nm : "/" + eq, b[j], se[j], crit)
             continue
@@ -281,7 +362,7 @@ string scalar fw_model_json(real scalar level)
     }
     ll = fw_e("ll")
     rank = fw_e("rank")
-    if (ll < . & rank < . & N < . & N > 0) {
+    if (cmd != "var" & ll < . & rank < . & N < . & N > 0) {
         fw__addnum(M, "aic", -2 * ll + 2 * rank)
         fw__addnum(M, "bic", -2 * ll + ln(N) * rank)
     }
@@ -292,23 +373,23 @@ string scalar fw_model_json(real scalar level)
     fw__addstr(M, "vcov_type", vt)
     fw__addnum(M, "confidence_level", level / 100)
     M = M, fw__metric("interval_method", fw_json_str(tdist ? "wald-t" : "wald-normal"))
-    fw__addstr(M, "command", fw_es("cmdline"), "Command")
-
     // The model block.
     mb = "{" + fw_json_str("type") + ":" + fw_json_str(type)
     if (family != "") mb = mb + "," + fw_json_str("family") + ":" + fw_json_str(family)
     if (link != "") mb = mb + "," + fw_json_str("link") + ":" + fw_json_str(link)
-    if (response != "") mb = mb + "," + fw_json_str("response") + ":" + fw_json_str(response)
+    if (response != "" & st_isname(response)) mb = mb + "," + fw_json_str("response") + ":" + fw_json_str(response)
     ex = (type == "survival" ? "Hazard ratio" : fw__exponentiate(family, link))
+    if (cmd == "stcrreg") ex = "Subhazard ratio"
+    if (parametric & fw_es("frm2") == "time") ex = "Time ratio"
     if (ex != "") mb = mb + "," + fw_json_str("exponentiate") + ":" + fw_json_str(ex)
     mb = mb + "}"
 
     classes = fw_json_str(cmd)
-    if (fw_es("cmd2") != "" & fw_es("cmd2") != cmd) classes = fw_json_str(fw_es("cmd2")) + "," + classes
+    if (anyof(tokens("streg stcox logistic melogit meprobit mepoisson"),cmd2) & cmd2 != cmd) classes = fw_json_str(fw_es("cmd2")) + "," + classes
     if (fw_es("prefix") != "") classes = fw_json_str(fw_es("prefix")) + "," + classes
 
     vars = fw__model_variables(cmd, b, cs, main, termj)
-    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to e(sample)", "Variable summaries")
+    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to the estimation sample", "Variable summaries")
     s = "{" + fw_json_str("schema") + ":" + fw_json_str("framework.artifact/v1") + "," +
         fw_json_str("kind") + ":" + fw_json_str("model") + "," +
         fw_json_str("source") + ":{" + fw_json_str("language") + ":" + fw_json_str("stata") + "," +
@@ -317,9 +398,25 @@ string scalar fw_model_json(real scalar level)
         fw_json_str("tables") + ":[" + invtokens(tables, ",") + "]," +
         fw_json_str("metrics") + ":[" + invtokens(M, ",") + "]" +
         vars + "}"
-    st_local("fw_known", strofreal(known))
-    st_local("fw_cmd", cmd)
     return(s)
+}
+
+// Stage the same allowlisted document for the existing delivery backends.
+// Derive file and title defaults only after validating the model.
+void fw_stage_model(string scalar scratch, real scalar level)
+{
+    doc = fw_model_json(level)
+    A = fw_json_parse(doc)
+    dep = fw_get(A, "model.response")
+    cmd = fw_es("cmd")
+    if (fw_es("cmd2") == "stcox") cmd = "stcox"
+    if (fw_es("cmd2") == "streg") cmd = "streg"
+    if (fw_es("prefix") == "bayes") cmd = "bayes-" + cmd
+    file = scratch + "/" + cmd + (dep == "" ? "" : "-" + dep) + ".json"
+    fw_writefile(file, doc)
+    st_local("file", file)
+    st_local("cmd", cmd)
+    st_local("dep", dep)
 }
 
 // ---------------------------------------------------------------------------
@@ -334,7 +431,6 @@ real scalar fw__term_part(string scalar part, string scalar vname, string scalar
     real scalar base, real scalar omitted)
 {
     vname = ""; level = ""; base = 0; omitted = 0
-    vals = J(0, 1, .); counts = J(0, 1, .)
     t = tokens(part, ".")
     if (cols(t) == 0) return(0)
     vname = t[cols(t)]
@@ -359,19 +455,6 @@ real scalar fw__term_part(string scalar part, string scalar vname, string scalar
     return(1)
 }
 
-// A value as text: its value label when it has one, else the number.
-string scalar fw__level_text(string scalar vname, real scalar x)
-{
-    lab = st_varvaluelabel(vname)
-    if (lab != "") {
-        if (st_vlexists(lab)) {
-            s = st_vlmap(lab, x)
-            if (s != "") return(s)
-        }
-    }
-    return(fw_json_num(x))
-}
-
 // Add a variable once, keeping its first role. fac marks a factor variable.
 void fw__var_add(string rowvector names, string rowvector roles, real rowvector facs,
     string scalar vname, string scalar role, real scalar fac)
@@ -387,74 +470,27 @@ void fw__var_add(string rowvector names, string rowvector roles, real rowvector 
     facs = facs, fac
 }
 
-// Linear-interpolation quantile of sorted values, as table summaries use.
-real scalar fw__quantile(real colvector s, real scalar p)
+// A value as text: its value label when it has one, else the number.
+string scalar fw__level_text(string scalar vname, real scalar x)
 {
-    n = rows(s)
-    h = (n - 1) * p
-    lo = floor(h)
-    hi = min((lo + 1, n - 1))
-    return(s[lo + 1] + (h - lo) * (s[hi + 1] - s[lo + 1]))
+    lab = st_varvaluelabel(vname)
+    if (lab != "") {
+        if (st_vlexists(lab)) {
+            s = st_vlmap(lab, x)
+            if (s != "") return(s)
+        }
+    }
+    return(fw_json_num(x))
 }
 
-// A summary number. A float variable holds about seven significant digits,
-// so its values print with no more than that.
-string scalar fw__summary_num(real scalar x, real scalar isfloat)
-{
-    if (!isfloat | missing(x) | x == floor(x)) return(fw_json_num(x))
-    s = strtrim(strofreal(x, "%15.7g"))
-    if (fw_startswith(s, ".")) s = "0" + s
-    if (fw_startswith(s, "-.")) s = "-0" + substr(s, 2, .)
-    return(s)
-}
-
-// The summary object for one variable over the sample. For a categorical
-// variable, vals and counts return its distinct values and their counts.
-string scalar fw__var_summary(string scalar vname, string scalar touse, real scalar categorical,
-    real colvector vals, real colvector counts)
+// Aggregate counts only. Group membership is not a model parameter.
+string scalar fw__var_counts(string scalar vname, string scalar touse)
 {
     x = st_data(., vname, touse)
-    n = rows(x)
-    present = select(x, x :< .)
-    m = rows(present)
-    vals = J(0, 1, .)
-    counts = J(0, 1, .)
-    if (m) {
-        srt = sort(present, 1)
-        starts = 1
-        if (m > 1) starts = 1 \ select((2::m), srt[|2 \ m|] :!= srt[|1 \ m - 1|])
-        vals = srt[starts]
-        k = rows(starts)
-        ends = m + 1
-        if (k > 1) ends = starts[|2 \ k|] \ m + 1
-        counts = ends - starts
-    }
-    k = rows(vals)
-    s = "{" + fw_json_str("count") + ":" + fw_json_num(n) + "," + fw_json_str("missing") + ":" + fw_json_num(n - m) +
-        "," + fw_json_str("distinct") + ":" + fw_json_num(k)
-    if (!m) return(s + "}")
-    if (!categorical) {
-        fl = (st_vartype(vname) == "float")
-        s = s + "," + fw_json_str("mean") + ":" + fw__summary_num(mean(srt), fl)
-        if (m > 1) s = s + "," + fw_json_str("sd") + ":" + fw__summary_num(sqrt(variance(srt)), fl)
-        s = s + "," + fw_json_str("min") + ":" + fw__summary_num(srt[1], fl) +
-            "," + fw_json_str("q1") + ":" + fw__summary_num(fw__quantile(srt, .25), fl) +
-            "," + fw_json_str("median") + ":" + fw__summary_num(fw__quantile(srt, .5), fl) +
-            "," + fw_json_str("q3") + ":" + fw__summary_num(fw__quantile(srt, .75), fl) +
-            "," + fw_json_str("max") + ":" + fw__summary_num(srt[m], fl)
-        return(s + "}")
-    }
-    // The most common values, at most 8, when some value repeats.
-    if (k < m | m == 1) {
-        o = order((-counts, (1::k)), (1, 2))
-        top = J(1, 0, "")
-        for (i = 1; i <= min((8, k)); i++) {
-            top = top, "{" + fw_json_str("value") + ":" + fw_json_str(fw__level_text(vname, vals[o[i]])) + "," +
-                fw_json_str("count") + ":" + fw_json_num(counts[o[i]]) + "}"
-        }
-        s = s + "," + fw_json_str("top") + ":[" + invtokens(top, ",") + "]"
-    }
-    return(s + "}")
+    good = select(x, x :< .)
+    return("{" + fw_json_str("count") + ":" + fw_json_num(rows(x)) + "," +
+        fw_json_str("missing") + ":" + fw_json_num(rows(x)-rows(good)) + "," +
+        fw_json_str("distinct") + ":" + fw_json_num(rows(uniqrows(good))) + "}")
 }
 
 // The "variables" and "terms" fields, with a leading comma, or "" when the
@@ -465,9 +501,6 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
     if (st_nobs() == 0 | fw_es("_estimates_name") != "") return("")
     names = J(1, 0, ""); roles = J(1, 0, ""); facs = J(1, 0, .)
     vname = ""; level = ""; base = 0; omitted = 0
-    vals = J(0, 1, .); counts = J(0, 1, .)
-    bases = J(1, 0, ""); basevars = J(1, 0, "")
-
     // Responses first; D.y maps to y. bayesmh names them e(depvars).
     dv = tokens(fw_es("depvar") != "" ? fw_es("depvar") : fw_es("depvars"))
     for (i = 1; i <= cols(dv); i++) {
@@ -475,6 +508,7 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
         fw__var_add(names, roles, facs, vname, "response", 0)
     }
 
+    bases = J(1, 0, ""); basevars = J(1, 0, "")
     // Base levels, from the b markers on any coefficient, main effects first.
     for (pass = 1; pass <= 2; pass++) {
         for (j = 1; j <= cols(b); j++) {
@@ -546,7 +580,6 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
     V = J(1, 0, "")
     kept = J(1, 0, "")
     for (i = 1; i <= cols(names); i++) {
-        if (cols(V) == 100) break
         vname = names[i]
         if (_st_varindex(vname) >= .) continue
         if (!st_isnumvar(vname)) continue
@@ -554,15 +587,17 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
         // A response is categorical when value-labeled or modeled as categories.
         cat = facs[i] | role == "group" | (role == "response" & (st_varvaluelabel(vname) != "" |
             anyof(("mlogit", "ologit", "oprobit", "mprobit"), cmd)))
-        summ = fw__var_summary(vname, touse, cat, vals, counts)
+        summ = fw__var_counts(vname, touse)
         s = "{" + fw_json_str("name") + ":" + fw_json_str(vname) + "," + fw_json_str("role") + ":" + fw_json_str(role) +
             "," + fw_json_str("type") + ":" + fw_json_str(cat ? "categorical" : "number")
         lab = st_varlabel(vname)
         if (lab != "") s = s + "," + fw_json_str("label") + ":" + fw_json_str(lab)
-        if (cat & role != "group" & rows(vals)) {
-            lv = J(1, min((50, rows(vals))), "")
-            for (l = 1; l <= cols(lv); l++) lv[l] = fw_json_str(fw__level_text(vname, vals[l]))
-            s = s + "," + fw_json_str("levels") + ":[" + invtokens(lv, ",") + "]"
+        if (cat & role != "group") {
+            x = st_data(., vname, touse)
+            vals = uniqrows(select(x, x :< .))
+            lv = J(1, rows(vals), "")
+            for (l=1; l<=rows(vals); l++) lv[l] = fw_json_str(fw__level_text(vname, vals[l]))
+            if (rows(vals)) s = s + "," + fw_json_str("levels") + ":[" + invtokens(lv, ",") + "]"
         }
         if (cat & role == "predictor") {
             for (l = 1; l <= cols(basevars); l++) {
@@ -578,10 +613,9 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
     st_dropvar(touse)
     if (cols(V) == 0) return("")
 
-    // Terms whose variables are all listed, at most 500.
+    // Terms whose variables are all listed.
     T = J(1, 0, "")
     for (t = 1; t <= cols(tterm); t++) {
-        if (cols(T) == 500) break
         pw = tokens(tparts[t])
         P = J(1, 0, "")
         for (q = 1; q <= cols(pw); q++) {
@@ -712,8 +746,7 @@ void fw__mixed(real rowvector b, string matrix cs, string rowvector M, string ro
     }
     M = M, fw__metric("reml", fw_json_bool(strupper(fw_es("method")) == "REML"))
     if (!ok) {
-        printf("{txt}Note: this mixed model uses a covariance or residual structure that Framework does not convert yet. The fixed effects are published; the random-effects table is not.\n")
-        return
+        fw_error("Unsupported mixed-model covariance or residual structure. Prepare a summary table explicitly.",198)
     }
     if (!any_corr) {
         // Drop the all-null correlation column, as R and Python do.
@@ -848,138 +881,6 @@ real rowvector fw__bayes_rhat(string matrix cs, real scalar nchains)
     return(fw__bayes_match(R, xs, cs))
 }
 
-// Parameter references in a prior()'s first argument, such as {y:} or {y:x z} {var}.
-// Returns 1 when they cover eq:name (or a scalar name).
-real scalar fw__prior_covers(string scalar spec, string scalar tok)
-{
-    c = strpos(tok, ":")
-    teq = (c ? substr(tok, 1, c - 1) : "")
-    tnm = (c ? substr(tok, c + 1, .) : tok)
-    rest = spec
-    while (regexm(rest, "[{]([^}]*)[}]")) {
-        g = strtrim(regexs(1))
-        rest = substr(rest, strpos(rest, "}") + 1, .)
-        gc = strpos(g, ":")
-        if (gc) {
-            geq = strtrim(substr(g, 1, gc - 1))
-            gnm = tokens(substr(g, gc + 1, .))
-            if (geq == teq & (cols(gnm) == 0 | anyof(gnm, tnm))) return(1)
-        }
-        else if (teq == "" & anyof(tokens(g), tnm)) return(1)
-    }
-    return(0)
-}
-
-// The prior() options in a command line, as parameter-spec and distribution pairs.
-string matrix fw__prior_options(string scalar line)
-{
-    P = J(0, 2, "")
-    s = line
-    while (1) {
-        p = strpos(strlower(s), "prior(")
-        if (!p) break
-        // A word such as noprior( or hyperprior( is not the option.
-        if (p > 1 & regexm(substr(s, p - 1, 1), "[A-Za-z0-9_]")) {
-            s = substr(s, p + 6, .)
-            continue
-        }
-        s = substr(s, p + 6, .)
-        depth = 1; comma = 0; brace = 0
-        for (i = 1; i <= strlen(s); i++) {
-            ch = substr(s, i, 1)
-            if (ch == "{") brace++
-            else if (ch == "}") brace--
-            else if (ch == "(") depth++
-            else if (ch == ")") {
-                depth--
-                if (depth == 0) break
-            }
-            else if (ch == "," & depth == 1 & brace == 0 & !comma) comma = i
-        }
-        if (comma) P = P \ (strtrim(substr(s, 1, comma - 1)), strtrim(substr(s, comma + 1, i - comma - 1)))
-        s = substr(s, i + 1, .)
-    }
-    return(P)
-}
-
-// A list of parameters as Stata's model summary shows it: {y:x z _cons} {var}.
-// Base levels, which have no prior of their own, are left out.
-string scalar fw__prior_params(string rowvector toks)
-{
-    s = ""; cur = "."; names = ""
-    for (i = 1; i <= cols(toks); i++) {
-        t = toks[i]
-        c = strpos(t, ":")
-        eq = (c ? substr(t, 1, c - 1) : "")
-        nm = (c ? substr(t, c + 1, .) : t)
-        if (regexm(nm, "^[0-9]+b[.]") | regexm(nm, "(^|#)[0-9]+b[.]")) continue
-        if (eq == "" | eq != cur) {
-            if (names != "") s = s + (s != "" ? " " : "") + "{" + (cur != "" ? cur + ":" : "") + names + "}"
-            cur = eq; names = nm
-        }
-        else names = names + " " + nm
-    }
-    if (names != "") s = s + (s != "" ? " " : "") + "{" + (cur != "" ? cur + ":" : "") + names + "}"
-    return(s)
-}
-
-// The priors table: one row per e(prior#), with the distribution as typed in
-// prior() when the command line has it, else as Stata stores it.
-string scalar fw__bayes_priors(real scalar prefix)
-{
-    K = J(1, 0, "")
-    for (i = 1; i <= 200; i++) {
-        if (fw_es("prior" + strofreal(i)) == "") break
-        K = K, strofreal(i)
-    }
-    if (cols(K) == 0 & fw_es("prior") != "") K = ""
-    if (cols(K) == 0) return("")
-    P = fw__prior_options(fw_es("cmdline"))
-    used = J(rows(P), 1, 0)
-    rows_p = J(1, 0, "")
-    for (i = 1; i <= cols(K); i++) {
-        name = fw_es("prior" + K[i])
-        toks = tokens(fw_es("priorparams" + K[i]))
-        params = fw__prior_params(toks)
-        if (params == "") continue
-        // The first parameter that is not a base level picks the prior() option.
-        first = ""
-        for (t = 1; t <= cols(toks); t++) {
-            if (!regexm(toks[t], "(^|[:#])[0-9]+b[.]")) {
-                first = toks[t]
-                break
-            }
-        }
-        dist = ""; source = ""
-        for (o = 1; o <= rows(P); o++) {
-            if (used[o]) continue
-            d = strlower(P[o, 2])
-            ok = (fw_startswith(d, strlower(name)) | (name == "logdensity" | name == "density"))
-            if (ok & fw__prior_covers(P[o, 1], first)) {
-                used[o] = 1
-                dist = P[o, 2]
-                source = "user"
-                break
-            }
-        }
-        if (dist == "" & prefix) {
-            // The bayes prefix's defaults: normal(0, 10000) and igamma(0.01, 0.01).
-            if (name == "normal" & fw_e("priorsigma") < .) dist = "normal(0, " + strofreal(fw_e("priorsigma")^2, "%12.0g") + ")"
-            else if (name == "igamma" & fw_e("priorshape") < . & fw_e("priorscale") < .) {
-                dist = "igamma(" + strofreal(fw_e("priorshape"), "%12.0g") + ", " + strofreal(fw_e("priorscale"), "%12.0g") + ")"
-            }
-            if (dist != "") source = "default"
-        }
-        if (dist == "") dist = name
-        if (dist == "logdensity") dist = "log density"
-        r = "[" + fw_json_str(params) + "," + fw_json_str(dist)
-        rows_p = rows_p, r + "," + fw_json_strornull(source) + "]"
-    }
-    if (cols(rows_p) == 0) return("")
-    return(fw__table("Priors", "priors", fw__columns(("parameter", "prior", "source"),
-        ("string", "string", "string")), rows_p))
-}
-
 string scalar fw__bayes_json(real scalar level_in)
 {
     prefix = (fw_es("prefix") == "bayes")
@@ -1008,7 +909,11 @@ string scalar fw__bayes_json(real scalar level_in)
     ex = fw__exponentiate(family, link)
     if (type == "ordinal") ex = (link == "logit" ? "Odds ratio" : "")
     if (type == "multinomial") ex = "Odds ratio"
+    if (type == "other" | type == "survival") fw_error("Unsupported Bayesian likelihood. Prepare a reviewed posterior summary.",198)
 
+    if (any(strpos(cs,"[") :> 0) | any(strpos(cs,"]") :> 0)) {
+        fw_error("Indexed posterior parameters are unsupported. Prepare an aggregate summary without subject effects.",198)
+    }
     // R-hat first: the bayesstats calls below replace r().
     rhat = fw__bayes_rhat(cs, nch)
 
@@ -1038,6 +943,7 @@ string scalar fw__bayes_json(real scalar level_in)
             break
         }
     }
+    if (type == "multinomial") main = ""
     coefj = J(1, 0, .); ancj = J(1, 0, .); termj = J(1, 0, .); ratioj = J(1, 0, .)
     terms = J(1, k, "")
     for (j = 1; j <= k; j++) {
@@ -1101,9 +1007,6 @@ string scalar fw__bayes_json(real scalar level_in)
         if (pass == 1) tables = tables, fw__table(type == "mixed" ? "Fixed effects" : "Coefficients", "coefficients", fw__columns(nn, tt), rr)
         else tables = tables, fw__table("Parameters", "parameters", fw__columns(nn, tt), rr)
     }
-    pt = fw__bayes_priors(prefix)
-    if (pt != "") tables = tables, pt
-
     // Metrics. Stata's e(mcmcsize) already counts every chain; e(burnin) is per chain.
     M = J(1, 0, "")
     fw__addnum(M, "nobs", fw_e("N"))
@@ -1117,7 +1020,7 @@ string scalar fw__bayes_json(real scalar level_in)
     if (th < . & th > 1) M = M, fw__metric("thinning", fw_json_num(th), "Thinning interval")
     sampler = fw_es("method")
     if (regexm(sampler, "^(.*[^ ]) +sampling$")) sampler = regexs(1)
-    fw__addstr(M, "sampler", sampler, "Sampler")
+    if (anyof(("Metropolis-Hastings","Gibbs","Adaptive Metropolis-Hastings","Random-walk Metropolis-Hastings"), sampler)) fw__addstr(M, "sampler", sampler, "Sampler")
     x = fw_e("arate")
     if (x < .) M = M, fw__metric("acceptance_rate", fw_json_num(x), nch > 1 ? "Average acceptance rate" : "Acceptance rate")
     x = fw_e("eff_min")
@@ -1132,15 +1035,10 @@ string scalar fw__bayes_json(real scalar level_in)
     if (x < .) M = M, fw__metric("dic", fw_json_num(x), "DIC")
     x = fw_e("lml_lm")
     if (x < .) M = M, fw__metric("log_marginal_likelihood", fw_json_num(x), "Log marginal likelihood")
-    line = fw_es("cmdline")
-    // bayesmh in Stata 14 stores the command line without the command.
-    if (!prefix & line != "" & !regexm(line, "^bayesmh( |,|$)")) line = "bayesmh " + line
-    fw__addstr(M, "command", line, "Command")
-
     mb = "{" + fw_json_str("type") + ":" + fw_json_str(type)
     if (family != "") mb = mb + "," + fw_json_str("family") + ":" + fw_json_str(family)
     if (link != "") mb = mb + "," + fw_json_str("link") + ":" + fw_json_str(link)
-    if (response != "") mb = mb + "," + fw_json_str("response") + ":" + fw_json_str(response)
+    if (response != "" & st_isname(response)) mb = mb + "," + fw_json_str("response") + ":" + fw_json_str(response)
     if (ex != "") mb = mb + "," + fw_json_str("exponentiate") + ":" + fw_json_str(ex)
     mb = mb + "," + fw_json_str("inference") + ":" + fw_json_str("bayesian") + "}"
 
@@ -1158,7 +1056,7 @@ string scalar fw__bayes_json(real scalar level_in)
     }
     vcmd = (prefix ? cmd : (type == "ordinal" ? "ologit" : "bayesmh"))
     vars = fw__model_variables(vcmd, J(1, rows(csv), 0), csv, main, termj)
-    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to e(sample)", "Variable summaries")
+    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to the estimation sample", "Variable summaries")
 
     s = "{" + fw_json_str("schema") + ":" + fw_json_str("framework.artifact/v1") + "," +
         fw_json_str("kind") + ":" + fw_json_str("model") + "," +
@@ -1167,8 +1065,6 @@ string scalar fw__bayes_json(real scalar level_in)
         fw_json_str("model") + ":" + mb + "," +
         fw_json_str("tables") + ":[" + invtokens(tables, ",") + "]," +
         fw_json_str("metrics") + ":[" + invtokens(M, ",") + "]" + vars + "}"
-    st_local("fw_known", strofreal(type != "other"))
-    st_local("fw_cmd", cmd)
     return(s)
 }
 
