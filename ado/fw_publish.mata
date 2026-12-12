@@ -59,6 +59,7 @@ string colvector fw_publish_sources(string scalar path)
     if (ext == ".html" | ext == ".htm") {
         assets = fw_dirname(fw_abs(path)) + "/" + fw_stem(path) + "_files"
         if (direxists(assets)) {
+            fw_check_paths(assets, 1)
             files = fw_walk(assets)
             for (i = 1; i <= rows(files); i++) out = out \ (assets + "/" + files[i])
         }
@@ -89,6 +90,7 @@ void fw_publish_select(string scalar path)
     st_local("fw_wild", "0")
     st_local("file", full)
     if (direxists(full)) {
+        fw_check_paths(full, 1)
         *src = full
         *sel = fw_walk(full)
         if (rows(*sel) == 0) fw_error("The folder " + full + " has no files to publish.", 601)
@@ -112,6 +114,21 @@ string colvector fw_publish_files(string scalar file, real scalar isdir)
 {
     if (!isdir) return(fw_publish_sources(file))
     return(*findexternal("fw__srcdir") :+ "/" :+ *findexternal("fw__selected"))
+}
+
+// Check all backends before handing off an original or a staged copy.
+// Refuse a mixed selection instead of silently producing an incomplete bundle.
+string colvector fw_checked_sources(string scalar file, real scalar isdir)
+{
+    files = fw_publish_files(file, isdir)
+    if (!isdir | st_local("fw_wild") == "1") fw_check_paths(files, 0)
+    for (i = 1; i <= rows(files); i++) {
+        if (regexm(ustrlower(files[i]), "/([.]git|[.]svn|[.]hg|[.]env([.][^/]*)?|[.]netrc|[.]npmrc|[.]ssh|[.]aws)(/|$)")) {
+            fw_error("The selection includes credentials or repository metadata: " + files[i] + fw_nl() +
+                "Publish a clean folder or narrow the selection.", 198)
+        }
+    }
+    return(files)
 }
 
 // Copy the selected files into a staging folder, keeping their paths.
@@ -347,10 +364,52 @@ string scalar fw_bundle_build_dir(string scalar srcdir, string colvector selecte
 void fw_folder_deliver(string scalar bundle, string scalar site, string scalar base_url_in, string scalar slug)
 {
     base_url = base_url_in
-    fw_mkdirp(site)
     target = site + "/" + slug
-    if (direxists(bundle + "/v")) fw_error("The bundle folder name v is reserved for version archives.", 198)
     versions = target + "/v"
+    if (direxists(bundle + "/v") | fileexists(bundle + "/v")) fw_error("The bundle name v is reserved for version archives.", 198)
+    fw_check_paths(target, 1)
+    fw_check_paths((site + "/index.html" \ site + "/index.json"), 0)
+    // Both index files are generated together. Do not claim an unrelated site.
+    if (fileexists(site + "/index.html") | fileexists(site + "/index.json")) {
+        if (!fileexists(site + "/index.html") | !fileexists(site + "/index.json")) {
+            fw_error("Incomplete or unmanaged site index in " + site, 602)
+        }
+        if (!strpos(fw_readfile(site + "/index.html"), "<title>Artifacts</title>") |
+            !fw_startswith(fw_clean(fw_readfile(site + "/index.json")), "[{"+fw_json_str("slug")+":")) {
+            fw_error("Refusing to overwrite an unmanaged site index in " + site, 602)
+        }
+    }
+    files = fw_walk(bundle)
+    owned = J(0, 1, "")
+    if (direxists(target)) {
+        prior = target + "/artifact.json"
+        if (fileexists(prior)) {
+            A = fw_json_read(prior)
+            n = strtoreal(fw_get(A,"files.#"))
+            if (fw_get(A,"schema") != "framework.bundle/v1" | fw_get(A,"slug") != slug | n < 1 | n >= .) {
+                fw_error("The existing folder does not belong to artifact " + slug + ".", 602)
+            }
+            owned = "artifact.json"
+            for (i = 0; i < n; i++) {
+                old = fw_get(A, "files." + strofreal(i) + ".path")
+                if (old == "" | fw_isabs(old) | fw_norm(old) != old | anyof(tokens(old,"/"),"..") |
+                    anyof(tokens(old,"/"),".") | fw_startswith(ustrlower(old),"v/")) {
+                    fw_error("Invalid file path in the prior artifact manifest.", 602)
+                }
+                owned = owned \ old
+            }
+        }
+        else {
+            subdirs = dir(target, "dirs", "*", 0)
+            if (rows(dir(target,"files","*",0)) | any((subdirs :!= ".") :& (subdirs :!= ".."))) {
+                fw_error("Refusing to replace a nonempty folder without an artifact manifest: " + target, 602)
+            }
+        }
+        for (i = 1; i <= rows(files); i++) {
+            if (fileexists(target + "/" + files[i]) & !anyof(owned, files[i])) fw_error("Unmanaged file in the destination: " + files[i], 602)
+            if (direxists(target + "/" + files[i])) fw_error("A folder occupies the file path " + files[i], 602)
+        }
+    }
     fw_mkdirp(versions)
     have = dir(versions, "dirs", "*", 0)
     ver = 0
@@ -359,14 +418,10 @@ void fw_folder_deliver(string scalar bundle, string scalar site, string scalar b
     }
     ver++
     fw_copytree(bundle, versions + "/" + strofreal(ver))
-    // Replace the current copy, keeping v/.
-    items = dir(target, "files", "*", 0)
-    for (i = 1; i <= rows(items); i++) fw_rm(target + "/" + items[i])
-    items = dir(target, "dirs", "*", 0)
-    for (i = 1; i <= rows(items); i++) {
-        if (items[i] != "v" & items[i] != "." & items[i] != "..") fw_rmtree(target + "/" + items[i])
+    // Only remove obsolete managed files. Never recurse into the destination.
+    for (i = 1; i <= rows(owned); i++) {
+        if (!anyof(files, owned[i])) fw_rm(target + "/" + owned[i])
     }
-    files = fw_walk(bundle)
     for (i = 1; i <= rows(files); i++) {
         fw_mkdirp(fw_dirname(target + "/" + files[i]))
         fw_copy(bundle + "/" + files[i], target + "/" + files[i])

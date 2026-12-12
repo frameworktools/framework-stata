@@ -23,6 +23,25 @@ program define fw_save, rclass
         display as error `"`fw_path' already exists. Add the replace option to overwrite it."'
         exit 602
     }
+    * The guard verified both signatures. Preserve the original bytes even
+    * when a partial import or a lossy export would produce a different file.
+    if `fw_held' & "`unlock'" == "" {
+        if `"`options'"' != "" {
+            display as error "Export options can change a locked file. Add unlock to rewrite it."
+            exit 608
+        }
+        if "`fw_record'" == "" mata: st_local("fw_record", fw_path_record(st_local("fw_path"), st_local("fw_root")))
+        mata: st_local("fw_sha", fw_sha256_file(st_local("fw_path")))
+        display as text "Locked data unchanged. Kept the original file."
+        return local name `"`name'"'
+        return local record `"`fw_record'"'
+        return local path `"`fw_path'"'
+        return local type `"`fw_type'"'
+        return local sha256 `"`fw_sha'"'
+        return local datasignature `"`sig'"'
+        return scalar locked = 1
+        exit
+    }
     mata: fw_mkdirp(fw_dirname(st_local("fw_path")))
 
     if "`fw_type'" == "dta" {
@@ -49,7 +68,7 @@ program define fw_save, rclass
         mata: st_local("fw_record", fw_path_record(st_local("fw_path"), st_local("fw_root")))
     }
     if "`fw_record'" != "" {
-        mata: fw_integrity_record(st_local("fw_root"), st_local("fw_record"), st_local("fw_path"), "", st_local("sig"), `locked')
+        mata: fw_integrity_record(st_local("fw_root"), st_local("fw_record"), st_local("fw_path"), "", st_local("sig"), `locked', 1)
         mata: st_local("live", strofreal(fw_ledger_live()))
         if `live' {
             capture noisily mata: fw_ledger_push(st_local("fw_root"), st_local("fw_record"), st_local("fw_sha"), st_local("fw_path"))

@@ -91,7 +91,8 @@ void fw_data_resolve(string scalar name_in, real scalar saving)
     // Records written by Stata keep their own lock flag.
     if (record != "") {
         R = fw_integrity_get(root, record)
-        if (R[5] == "1") locked = 1
+        if (R[5] == "1" & !fw_catalog_unlocked(S, record)) locked = 1
+        if (!locked & fileexists(path)) locked = (fw_catalog_locked_at(S,path) != "" | fw_integrity_locked_at(S,path,"") != "")
     }
     st_local("fw_path", path)
     st_local("fw_type", type)
@@ -135,9 +136,14 @@ string scalar fw_catalog_locked_at(transmorphic S, string scalar path)
     return("")
 }
 
+real scalar fw_catalog_unlocked(transmorphic S, string scalar name)
+{
+    return(anyof(("false","no","off","0"), strlower(fw_setting(S, "data." + name + ".locked"))))
+}
+
 // The name of a locked integrity record for the file at path whose
 // datasignature is not sig (any record when sig is ""), or "". Records of
-// catalog entries are skipped: the catalog's flag wins.
+// explicitly unlocked catalog entries are skipped.
 string scalar fw_integrity_locked_at(transmorphic S, string scalar path, string scalar sig)
 {
     root = asarray(S, "__root")
@@ -148,9 +154,9 @@ string scalar fw_integrity_locked_at(transmorphic S, string scalar path, string 
         f = fw__tsv(lines[i])
         if (cols(f) < 7) continue
         if (f[5] != "1" | f[2] == "") continue
-        if (sig != "" & f[4] == sig) continue
-        if (asarray_contains(S, "data." + f[1] + ".path")) continue
-        if (fw_samepath(fw_abs(f[2], root), path)) return(f[1])
+        if (!fw_samepath(fw_abs(f[2], root), path) | fw_catalog_unlocked(S,f[1])) continue
+        if (sig != "" & fw__same_as_record(root, f[1], path, sig)) continue
+        return(f[1])
     }
     return("")
 }
@@ -170,6 +176,7 @@ void fw_save_guard(string scalar path, real scalar outside, real scalar unlock,
 {
     S = fw_S()
     root = asarray(S, "__root")
+    fw_check_paths((path \ root + "/.framework"), 0)
     held = ""
     where = ""
     if (fileexists(path)) {
@@ -202,6 +209,7 @@ void fw_save_guard(string scalar path, real scalar outside, real scalar unlock,
 // fw_table's rule: a table never replaces locked data, as R's save_table().
 void fw_output_guard(string scalar caller, string scalar path)
 {
+    fw_check_paths(path, 0)
     if (!fileexists(path)) return
     S = fw_S()
     held = fw_catalog_locked_at(S, path)
@@ -342,7 +350,7 @@ string rowvector fw__tsv(string scalar line)
     return(out)
 }
 
-void fw_integrity_put(string scalar root, string rowvector rec)
+void fw_integrity_put(string scalar root, string rowvector rec, | real scalar sync)
 {
     file = fw_integrity_file(root)
     fw_mkdirp(root + "/.framework")
@@ -358,6 +366,15 @@ void fw_integrity_put(string scalar root, string rowvector rec)
             if (f[1] == rec[1]) {
                 out = out + invtokens(rec, char(9)) + fw_nl()
                 found = 1
+            }
+            else if (sync == 1 & cols(f) >= 7) {
+                // Only a successful save authorizes updating other names.
+                if (fw_samepath(fw_abs(f[2],root), fw_abs(rec[2],root))) {
+                    alias = rec
+                    alias[1] = f[1]
+                    out = out + invtokens(alias, char(9)) + fw_nl()
+                }
+                else out = out + lines[i] + fw_nl()
             }
             else out = out + lines[i] + fw_nl()
         }
@@ -389,12 +406,14 @@ void fw_integrity_check_file(string scalar root, string scalar record, string sc
 {
     st_local("fw_sha", "")
     st_local("fw_changed", "0")
+    st_local("fw_recorded", "0")
     if (mode == "off" | record == "") return
     d = fw_scratch()
     sha = fw_sha256(path, d)[1]
     fw_scratch_done(d)
     st_local("fw_sha", sha)
     R = fw_integrity_get(root, record)
+    if (R[1] != "") st_local("fw_recorded", "1")
     if (R[1] == "" | R[3] == "" | sha == "") return
     if (R[3] == sha) return
     st_local("fw_changed", "1")
@@ -439,7 +458,7 @@ string scalar fw__locked_advice(string scalar record)
 }
 
 void fw_integrity_record(string scalar root, string scalar record, string scalar path,
-    string scalar sha, string scalar sig, real scalar locked)
+    string scalar sha, string scalar sig, real scalar locked, | real scalar sync)
 {
     if (record == "") return
     if (sha == "") {
@@ -448,7 +467,7 @@ void fw_integrity_record(string scalar root, string scalar record, string scalar
         fw_scratch_done(d)
     }
     rec = (record, fw_relpath(path, root), sha, sig, strofreal(locked), strofreal(fw_filesize(path)), fw_local_time())
-    fw_integrity_put(root, rec)
+    fw_integrity_put(root, rec, sync)
     st_local("fw_sha", sha)
 }
 

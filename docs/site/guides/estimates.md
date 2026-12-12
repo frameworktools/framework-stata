@@ -18,6 +18,8 @@ fw_publish, estimates title("Price model") slug(price-model)
 
 Model extraction runs natively in Mata without Python. Each artifact includes point estimates, standard errors, test statistics, p-values, confidence intervals, and model-level fit statistics.
 
+Stata retains the sample mask but does not freeze the data at estimation time. Variable summaries use current values in `e(sample)`. Publish immediately after fitting to keep the summaries aligned with the coefficients. For named stored estimates or results without a usable sample, Framework omits summaries and requires `includeprivate` after you review the original data source.
+
 ## Supported estimators
 
 | Command | Model type | Ratio scale | Additional fit statistics |

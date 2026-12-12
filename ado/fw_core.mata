@@ -140,6 +140,50 @@ void fw_copy(string scalar from, string scalar to)
     if (rc) fw_error("Cannot copy " + from + " to " + to + ".", rc)
 }
 
+// Inspect ancestors even when the leaf does not exist. Never descend into
+// links. Batch the checks so a wildcard needs only one shell invocation.
+void fw_check_paths(string colvector paths, real scalar recursive)
+{
+    if (!rows(paths)) return
+    d = fw_scratch()
+    cmd = ""
+    if (fw_windows()) {
+        cmd = "$ErrorActionPreference='Stop'" + fw_nl() +
+            "function CheckPath($p,$tree) {" + fw_nl() +
+            "  if (!(Test-Path -LiteralPath $p)) {return}" + fw_nl() +
+            "  $item=Get-Item -Force -LiteralPath $p" + fw_nl() +
+            "  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 2}" + fw_nl() +
+            "  if ($tree -and $item.PSIsContainer) {foreach ($child in (Get-ChildItem -Force -LiteralPath $p)) {CheckPath $child.FullName $true}}" + fw_nl() +
+            "}" + fw_nl()
+    }
+    for (i = 1; i <= rows(paths); i++) {
+        p = fw_abs(paths[i])
+        if (fw_windows()) {
+            cmd = cmd + "$p='" + subinstr(p, "'", "''") + "'" + fw_nl() +
+                "$a=$p; while ($a) {CheckPath $a $false; $a=[IO.Path]::GetDirectoryName($a)}" + fw_nl()
+            if (recursive) cmd = cmd + "CheckPath $p $true" + fw_nl()
+        }
+        else {
+            if (fw_macos() & (fw_startswith(p,"/var/") | fw_startswith(p,"/tmp/"))) p = "/private" + p
+            a = p
+            while (a != "" & a != "/") {
+                cmd = cmd + "if [ -L " + fw_shq(a) + " ]; then exit 2; fi" + fw_nl()
+                a = fw_dirname(a)
+            }
+            if (recursive) cmd = cmd + "if [ -d " + fw_shq(p) + " ]; then find " + fw_shq(p) + " -type l -print || exit 1; fi" + fw_nl()
+        }
+    }
+    if (fw_windows()) {
+        script = d + "/paths.ps1"
+        fw_writefile(script, char((239,187,191)) + cmd)
+        cmd = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + fw_dq() + script + fw_dq()
+    }
+    rc = fw_run(cmd, d)
+    linked = fw_run_out(d) != ""
+    fw_scratch_done(d)
+    if (rc | linked) fw_error("Cannot safely use " + paths[1] + ". Check for symbolic links, junctions, or unreadable folders.", 198)
+}
+
 // Every file under a folder, as paths relative to it, sorted.
 string colvector fw_walk(string scalar root, | string scalar rel)
 {
@@ -168,8 +212,9 @@ void fw_copytree(string scalar from, string scalar to)
     }
 }
 
-void fw_rmtree(string scalar path)
+void fw_rmtree(string scalar path, | real scalar checked)
 {
+    if (args() == 1) fw_check_paths(path, 1)
     if (fileexists(path) & !direxists(path)) {
         fw_rm(path)
         return
@@ -180,7 +225,7 @@ void fw_rmtree(string scalar path)
     dirs = dir(path, "dirs", "*", 0)
     for (i = 1; i <= rows(dirs); i++) {
         if (dirs[i] == "." | dirs[i] == "..") continue
-        fw_rmtree(path + "/" + dirs[i])
+        fw_rmtree(path + "/" + dirs[i], 1)
     }
     rc = _rmdir(path)
 }
@@ -1021,17 +1066,22 @@ void fw_project_load(string scalar start, real scalar quiet)
     p = findexternal("fw_settings")
     if (p == NULL) p = crexternal("fw_settings")
     *p = S
-    st_global("fw_root", root)
     d = fw_directories(S)
     // Clear globals left from another project.
     old = tokens(st_global("fw_dir_list"))
     for (i = 1; i <= cols(old); i++) st_global("fw_" + old[i], "")
+    st_global("fw_root", root)
     st_global("fw_data", "")
     st_global("fw_outputs", "")
     names = J(1, 0, "")
     for (i = 1; i <= rows(d); i++) {
         g = "fw_" + d[i, 1]
         if (strlen(g) > 32) continue
+        if (anyof(("root","dir_list","project_name","settings_conflicts","_data_source","_data_filename",
+            "_snippet_label","_snippet_dir"), d[i,1])) {
+            printf("{txt}Skipping reserved directory global %s. Rename the directory key to expose a global.\n", g)
+            continue
+        }
         st_global(g, d[i, 2])
         names = names, d[i, 1]
     }
@@ -1062,7 +1112,7 @@ void fw_project_load(string scalar start, real scalar quiet)
         if (rows(d)) {
             printf("{txt}Folders:\n")
             for (i = 1; i <= rows(d); i++) {
-                if (strlen("fw_" + d[i, 1]) > 32) continue
+                if (!anyof(names, d[i, 1])) continue
                 // A global that reaches column 34 gets one space before its path.
                 gname = char(36) + "fw_" + d[i, 1]
                 printf("{txt}  %s" + (strlen(gname) > 30 ? " " : "{col 34}") + "{res}%s\n", gname, fw_relpath(d[i, 2], root))
@@ -1125,7 +1175,7 @@ string scalar fw_scratch()
 
 void fw_scratch_done(string scalar d)
 {
-    if (d != "" & strpos(d, "_fw")) fw_rmtree(d)
+    if (d != "" & strpos(d, "_fw")) fw_rmtree(d, 1)
 }
 
 // Run a shell command, capture stdout and stderr, and return the exit code.

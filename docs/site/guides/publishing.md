@@ -183,6 +183,8 @@ Settings are on by default, except that a DAG embeds as its drawing alone: its `
 
 ## Private paths
 
+Publish from a clean folder. Framework rejects symbolic links, junctions, repository metadata such as `.git`, and common credential paths such as `.env`, even with `includeprivate`. A folder destination needs a dedicated site index. Updates preserve unrelated files and stop if the artifact would overwrite an unmanaged file.
+
 Any file whose full path contains `private` (case-insensitive) requires explicit confirmation before publishing. Interactive Stata prompts for confirmation. Batch mode stops with error 198 unless `includeprivate` is passed. Note that `private` sets `visibility(private)` and does not bypass the path check.
 
 ```stata

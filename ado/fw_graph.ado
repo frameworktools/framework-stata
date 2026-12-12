@@ -35,6 +35,7 @@ program define fw_graph, rclass
             display as error "format() takes `known' (got `f')."
             exit 198
         }
+        mata: fw_check_paths(st_local("fw_stem") + ".`f'", 0)
         if "`noreplace'" != "" {
             capture confirm file `"`fw_stem'.`f'"'
             if !_rc {

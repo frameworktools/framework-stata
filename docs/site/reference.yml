@@ -261,6 +261,8 @@ entries:
 
       `fw_save` does not modify `settings.yml`. Plain file paths such as `outputs/tables/summary.csv` are recorded under their project-relative path (`r(record)`), matching R's `data_save()`.
 
+      When a locked file and the data in memory match their recorded signatures, `fw_save, replace` preserves the original bytes. To change the export options, add `unlock`. An authorized replacement updates records for other names of the same file. Use a direct path without symbolic links or junctions.
+
       Saved datasets are unlocked unless `lock` is passed, matching `data_save()` in R and Python.
 
       `fw_save` does not change locked data (error 608), matching `data_save()` in R and Python. Locked data is a catalog entry marked `locked: true`, referenced by catalog key or file path, or a dataset `fw_save` saved with `lock`. Saving the same data again works and keeps the lock: the data's `datasignature` matches the integrity record, and the file still matches the record's SHA-256. New data stops before the file is written. Write derived data under a separate name, or pass `unlock` to replace locked data. Setting `locked: false` on a catalog entry also unlocks it. Paths resolving outside the project root also stop unless `outside` is passed.
@@ -330,7 +332,7 @@ entries:
         description: Exports underlying numeric codes instead of value labels.
       - name: na(string)
         default: NA
-        description: Missing-value token for numeric columns in CSV output.
+        description: Missing-value token for numeric columns in CSV output. Commas, quotes, and line breaks are invalid.
       - name: noreplace
         description: Stops with error 602 if the target file exists instead of overwriting it.
     returns: |
@@ -431,6 +433,10 @@ entries:
       `fw_publish` publishes a file, directory bundle, or estimation model as a versioned artifact. Each publish adds a new version while retaining earlier versions.
 
       Passing a directory bundles every file inside that directory and its subdirectories as one artifact, matching `publish_dir()` in R and Python. Passing a wildcard such as `outputs/figures/*.png` bundles matching top-level files in that directory, generating an `index.html` listing when absent.
+
+      Publish from a clean folder. Framework rejects symbolic links, junctions, repository metadata such as `.git`, and common credential paths such as `.env`, even with `includeprivate`. A folder destination needs a dedicated site index. Updates preserve unrelated files and stop if the artifact would overwrite an unmanaged file.
+
+      Stata retains the sample mask but does not freeze the data at estimation time. Variable summaries use current values in `e(sample)`. Publish immediately after fitting to keep the summaries aligned with the coefficients. For named stored estimates or results without a usable sample, Framework omits summaries and requires `includeprivate` after you review the original data source.
 
       Passing `estimates` serializes Stata's active estimation results into a structured model artifact containing coefficients, standard errors, test statistics, p-values, confidence intervals, and fit statistics.
     sections:

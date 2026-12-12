@@ -121,6 +121,8 @@ fw_use inputs.final.analysis, clear
 
 `fw_save` records the file's SHA-256 checksum and Stata's `datasignature`. `fw_use` verifies the checksum before loading and the data signature afterward. A modified locked dataset stops with error 459. A modified unlocked dataset prints a warning. `fw_save` saves datasets unlocked unless you specify `lock`. Entries first recorded by `fw_use` are locked only when marked `locked: true` in the catalog.
 
+When a locked file and the data in memory match their recorded signatures, `fw_save, replace` preserves the original bytes. To change the export options, add `unlock`. An authorized replacement updates records for other names of the same file. Use a direct path without symbolic links or junctions.
+
 Saving to a file path records the checksum under its project-relative path. `fw_use` skips integrity checks on plain file paths, matching R's `data_read()`. To accept an intentional change to a locked dataset, run `fw_use <name>, clear check(accept)`. Stata records the updated checksum without rewriting the file.
 
 - SHA-256 hashes use `sha256sum` or `shasum` on Linux and macOS and PowerShell on Windows.
@@ -170,6 +172,8 @@ Folder publishing writes the standard `framework.bundle/v1` layout: output files
 
 Passing a directory or wildcard pattern such as `"$fw_outputs_figures/*.png"` publishes all matching files as one multi-file artifact, matching `publish_dir()` in R and Python.
 
+Publish from a clean folder. Framework rejects symbolic links, junctions, repository metadata such as `.git`, and common credential paths such as `.env`, even with `includeprivate`. A folder destination needs a dedicated site index. Updates preserve unrelated files and stop if the artifact would overwrite an unmanaged file.
+
 Files whose resolved path contains `private` require confirmation. Interactive Stata prompts before upload. Batch mode stops with error 198 unless `includeprivate` is specified. The `private` option sets artifact visibility (`visibility(private)`).
 
 ### Estimation results
@@ -190,7 +194,7 @@ Files whose resolved path contains `private` require confirmation. Interactive S
 
 Other estimation commands exposing `e(b)` and `e(V)` publish a generic coefficient table. Estimates remain on the linear predictor scale, `_cons` maps to `(Intercept)`, and base or omitted factor levels are excluded. `mixed` supports independent, identity, exchangeable, and unstructured covariance structures.
 
-The model also lists its variables, summarized over the estimation sample `e(sample)`: the response, predictors, `mixed` and `me` grouping variables, weights, and offsets. Each entry has the variable label, a type, value-labeled levels and the base level for factor variables, and counts, means, quantiles, or the most common values. A `terms` list maps each coefficient, such as `1.foreign#c.mpg`, to its variables and levels. Framework Cloud shows these as tips on the coefficient terms. Raw rows are never included. Without the estimation data in memory, such as after `estimates use`, the model publishes without them.
+The model also lists its variables, summarized over the estimation sample `e(sample)`: the response, predictors, `mixed` and `me` grouping variables, weights, and offsets. Each entry has the variable label, a type, value-labeled levels and the base level for factor variables, and counts, means, quantiles, or the most common values. A `terms` list maps each coefficient, such as `1.foreign#c.mpg`, to its variables and levels. Framework Cloud shows these as tips on the coefficient terms. Raw rows are never included. Stata retains the sample mask but does not freeze the data at estimation time. Variable summaries use current values in `e(sample)`. Publish immediately after fitting to keep the summaries aligned with the coefficients. For named stored estimates or results without a usable sample, Framework omits summaries and requires `includeprivate` after you review the original data source.
 
 Bayesian results from `bayesmh` and the `bayes` prefix (Stata 15 and newer) publish with `model.inference` set to `bayesian`. The coefficient table holds the posterior mean, posterior SD, and the credible interval at the level the model was fit with (`clevel()`, equal-tailed or HPD), plus the effective sample size. With two or more chains (Stata 16 and newer), it adds R-hat from `bayesstats grubin`. Odds and rate ratios summarize the exponentiated draws through `bayesstats summary`, never the exponent of the posterior mean. Scalar parameters such as `{var}` go in a Parameters table, and the priors go in a Priors table. Metrics include chains, draws, burn-in, the sampler, the acceptance rate, efficiency, and DIC. There are no test statistics or p-values. The simulation results must still be available, as for `bayesstats`.
 

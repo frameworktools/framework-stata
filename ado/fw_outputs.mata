@@ -58,6 +58,7 @@ void fw_output_target(string scalar kind, string scalar name_in, real scalar isp
     }
     folder = fw_output_dir(kind, ispublic)
     stem = folder + "/" + name
+    fw_check_paths(fw_dirname(stem), 0)
     created = !direxists(fw_dirname(stem))
     fw_mkdirp(fw_dirname(stem))
     if (created) printf("{txt}Created the %s folder %s\n", kind, fw_relpath(fw_dirname(stem), st_global("fw_root")))

@@ -32,6 +32,13 @@ program define fw_table, rclass
     }
     if "`format'" == "" local format csv
     local format : list uniq format
+    if `: list posof "csv" in format' {
+        mata: st_local("badna", strofreal(strpos(st_local("na"), ",") | strpos(st_local("na"), fw_dq()) | strpos(st_local("na"), char(10)) | strpos(st_local("na"), char(13))))
+        if `badna' {
+            display as error "A CSV missing marker cannot contain a comma, quote, or line break."
+            exit 198
+        }
+    }
     foreach f of local format {
         if !inlist("`f'", "csv", "xlsx") {
             display as error "format() takes csv, xlsx, or both (got `f')."

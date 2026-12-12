@@ -51,6 +51,13 @@ first page at the top of the folder. Every file is checked by the
 private-path rule below.
 
 {pstd}
+Use a clean source folder. Symbolic links, junctions, repository metadata
+such as {bf:.git}, and common credential files such as {bf:.env} stop
+publication even with {opt includeprivate}. Use a dedicated destination.
+Folder updates preserve files outside the prior manifest and stop on
+conflicts with unmanaged files.
+
+{pstd}
 {cmd:fw_publish, estimates} publishes the current estimation results as a
 model: a coefficient table with standard errors, test statistics, p-values,
 and confidence intervals, plus fit statistics. Framework Cloud and the offline
@@ -59,8 +66,10 @@ reader show it like a model published from R or Python.
 {pstd}
 The model also summarizes the variables behind it over the estimation sample
 {cmd:e(sample)}, with labels, factor levels, and base levels, and maps each
-coefficient to its variables. Raw rows are never included. The data the model
-was fit on must be in memory; otherwise the model publishes without them.
+coefficient to its variables. Raw rows are never included. Summaries use
+current values in memory. Publish immediately after fitting to avoid changes
+to those values. Named stored estimates and results without a usable sample
+omit summaries and require {opt includeprivate} after review of the source.
 
 {pstd}
 Results from {cmd:bayesmh} and the {cmd:bayes} prefix publish as a Bayesian

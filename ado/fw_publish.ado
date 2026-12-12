@@ -107,8 +107,18 @@ program define fw_publish, rclass
             if `"$fw__data_source"' != "" & `"`c(filename)'"' == `"$fw__data_filename"' local datasrc `"$fw__data_source"'
         }
         local include_private = ("`includeprivate'" != "")
+        mata: fw__sources = fw_checked_sources(st_local("file"), `fw_isdir')
         if !`include_private' {
-            mata: fw__flagged = fw_private_flagged(fw_publish_files(st_local("file"), `fw_isdir') \ ///
+            if "`estimates'" != "" {
+                capture quietly count if e(sample)
+                local unknown = _rc != 0
+                if !`unknown' local unknown = (r(N) == 0)
+                if `unknown' | `"`e(_estimates_name)'"' != "" {
+                    display as error "Cannot verify the original source of stored results or results without a sample. Review them, then add includeprivate."
+                    exit 198
+                }
+            }
+            mata: fw__flagged = fw_private_flagged(fw__sources \ ///
                 (st_local("datasrc") != "" ? fw_abs(st_local("datasrc")) : J(0, 1, "")))
             mata: st_local("nflag", strofreal(rows(fw__flagged)))
             if `nflag' {

@@ -307,6 +307,8 @@ string scalar fw_model_json(real scalar level)
     if (fw_es("cmd2") != "" & fw_es("cmd2") != cmd) classes = fw_json_str(fw_es("cmd2")) + "," + classes
     if (fw_es("prefix") != "") classes = fw_json_str(fw_es("prefix")) + "," + classes
 
+    vars = fw__model_variables(cmd, b, cs, main, termj)
+    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to e(sample)", "Variable summaries")
     s = "{" + fw_json_str("schema") + ":" + fw_json_str("framework.artifact/v1") + "," +
         fw_json_str("kind") + ":" + fw_json_str("model") + "," +
         fw_json_str("source") + ":{" + fw_json_str("language") + ":" + fw_json_str("stata") + "," +
@@ -314,7 +316,7 @@ string scalar fw_model_json(real scalar level)
         fw_json_str("model") + ":" + mb + "," +
         fw_json_str("tables") + ":[" + invtokens(tables, ",") + "]," +
         fw_json_str("metrics") + ":[" + invtokens(M, ",") + "]" +
-        fw__model_variables(cmd, b, cs, main, termj) + "}"
+        vars + "}"
     st_local("fw_known", strofreal(known))
     st_local("fw_cmd", cmd)
     return(s)
@@ -460,7 +462,7 @@ string scalar fw__var_summary(string scalar vname, string scalar touse, real sca
 string scalar fw__model_variables(string scalar cmd, real rowvector b, string matrix cs,
     string scalar main, real rowvector termj)
 {
-    if (st_nobs() == 0) return("")
+    if (st_nobs() == 0 | fw_es("_estimates_name") != "") return("")
     names = J(1, 0, ""); roles = J(1, 0, ""); facs = J(1, 0, .)
     vname = ""; level = ""; base = 0; omitted = 0
     vals = J(0, 1, .); counts = J(0, 1, .)
@@ -594,6 +596,8 @@ string scalar fw__model_variables(string scalar cmd, real rowvector b, string ma
         if (cols(P) < cols(pw)) continue
         T = T, "{" + fw_json_str("term") + ":" + fw_json_str(tterm[t]) + "," + fw_json_str("parts") + ":[" + invtokens(P, ",") + "]}"
     }
+    // Stata retains a sample mask, not a snapshot of fitted values.
+    if (c("changed")) printf("{txt}Note: variable summaries use current data in memory. Values may have changed since estimation.\n")
     s = "," + fw_json_str("variables") + ":[" + invtokens(V, ",") + "]"
     if (cols(T)) s = s + "," + fw_json_str("terms") + ":[" + invtokens(T, ",") + "]"
     return(s)
@@ -1154,6 +1158,7 @@ string scalar fw__bayes_json(real scalar level_in)
     }
     vcmd = (prefix ? cmd : (type == "ordinal" ? "ologit" : "bayesmh"))
     vars = fw__model_variables(vcmd, J(1, rows(csv), 0), csv, main, termj)
+    if (vars != "") fw__addstr(M, "summary_source", "Current data in memory, restricted to e(sample)", "Variable summaries")
 
     s = "{" + fw_json_str("schema") + ":" + fw_json_str("framework.artifact/v1") + "," +
         fw_json_str("kind") + ":" + fw_json_str("model") + "," +

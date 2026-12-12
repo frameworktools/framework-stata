@@ -378,6 +378,10 @@ capture noisily {
         mata: N = t_tree_nodes(st_local("root") + "/../links.json")
         mata: assert(anyof(N, "data/linked|file|||||"))
         mata: assert(anyof(N, "broken|file|||||"))
+        capture fw_structure data/linked, saving(linked.json)
+        local linkrc = _rc
+        shell unlink "`root'/data/linked" && unlink "`root'/broken"
+        assert `linkrc' == 198
         mata: assert(!anyof(N, "data/linked/clean.R|file|||||"))
     }
 }
